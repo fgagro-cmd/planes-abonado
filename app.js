@@ -2,7 +2,7 @@
 /* Planes de abonado · FG Agro — app de escritorio (Edge o Chrome en Windows).
    Fase 1: planes (fincas), analíticas compartidas, riego y balance de N con PDF estimado y cerrado.
    Los datos viven en OneDrive (carpeta «_App planes de abonado»), no en el código. */
-const APP_VERSION = '1.9.1';
+const APP_VERSION = '1.9.2';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -86,6 +86,40 @@ function campanaInicio() {
 function campanas() {
   const s = new Set(); for (const p of db.planes) for (const k of Object.keys(p.campanas || {})) s.add(k);
   return [...s].sort();
+}
+
+/* ---------- Planes de baja (1.9.2) ----------
+   p.baja = { desde: 'AAAA-MM', fecha, motivo }. Desde ese mes el plan no sale en la lista, informes, pedidos,
+   avisos ni campañas nuevas. No se borra nada: sus campañas y registros anteriores se conservan. */
+const mesHoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+const bajaDesde = (p) => (p && p.baja && /^\d{4}-\d{2}$/.test(p.baja.desde || '') ? p.baja.desde : null);
+const bajaEn = (p, camp, i) => { const d = bajaDesde(p); return !!d && `${camp}-${String(i + 1).padStart(2, '0')}` >= d; };
+const planDeBaja = (p) => { const d = bajaDesde(p); return !!d && mesHoy() >= d; };
+const activoEnCamp = (p, k) => { const d = bajaDesde(p); return !d || `${k}-01` < d; };
+const textoBaja = (p) => { const d = bajaDesde(p); if (!d) return ''; const [a, m] = d.split('-'); return CALC.MESES[+m - 1].toLowerCase() + ' ' + a; };
+/* Fuera del día a día: de baja hoy o sin ningún mes activo en la campaña elegida */
+const fueraDeUso = (p) => planDeBaja(p) || !activoEnCamp(p, ui.camp);
+
+function darDeBaja(p) {
+  const d = new Date(); d.setMonth(d.getMonth() + 1);
+  const def = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const md = modal('Dar de baja el plan', `<p style="margin-top:0"><b>${esc(p.nombre)}</b> · ${esc(p.cliente)} › ${esc(p.finca)}</p>
+    <p class="small">Desde el mes que elijas deja de salir en la lista de planes, los informes, los pedidos, los avisos y las campañas nuevas. <b>No se borra nada</b>: sus campañas y registros anteriores se conservan y se puede volver a activar.</p>
+    <div class="grid2"><label class="fld"><span>De baja desde (primer mes sin plan)</span><input type="month" id="bjDesde" value="${def}"></label>
+    <label class="fld"><span>Motivo (opcional)</span><input id="bjMot" placeholder="p. ej. Finca vendida"></label></div>`,
+  { pie: '<button class="btn" data-cerrar>Cancelar</button><button class="btn p rojo" id="bjOk">Dar de baja</button>' });
+  $('#bjOk', md).onclick = () => {
+    const desde = ($('#bjDesde', md).value || '').trim();
+    if (!/^\d{4}-\d{2}$/.test(desde)) { toast('Elige el mes', true); return; }
+    const motivo = $('#bjMot', md).value.trim();
+    cerrarModal();
+    commit(() => { p.baja = { desde, fecha: new Date().toISOString(), motivo }; });
+    toast(`«${p.nombre}» de baja desde ${textoBaja(p)}`);
+  };
+}
+function volverAActivar(p) {
+  if (!confirm(`¿Volver a activar «${p.nombre}»? Saldrá otra vez en la lista, los informes y los pedidos.`)) return;
+  commit(() => { delete p.baja; }); toast('Plan activado de nuevo');
 }
 
 /* ---------- Guardar (Drive, con copia local) ---------- */
@@ -319,10 +353,10 @@ function renderAll() {
     const sel = $('#campSel');
     sel.innerHTML = cs.map((c) => `<option ${c === ui.camp ? 'selected' : ''}>${esc(c)}</option>`).join('');
     sel.onchange = () => { ui.camp = sel.value; renderAll(); };
-    $('#nPlanes').textContent = db.planes.length || '';
+    $('#nPlanes').textContent = db.planes.filter((p) => !planDeBaja(p)).length || '';
     $('#nAnal').textContent = db.analiticas.length || '';
     $('#nProd').textContent = db.productos.length || '';
-    const conAlto = db.planes.filter((p) => avisosDe(p).some((a) => a.nivel === 'alto')).length;
+    const conAlto = db.planes.filter((p) => !fueraDeUso(p) && avisosDe(p).some((a) => a.nivel === 'alto')).length;
     $('#nAvisos').textContent = conAlto || '';
     $('#nInf').textContent = contarInformes().pendientes || '';
   }
@@ -383,7 +417,11 @@ function renderPlanes(v) {
   }
   const q = CALC.norm(ui.q);
   const conAv = db.planes.map((p) => ({ p, av: avisosDe(p) }));
+  const nBaja = db.planes.filter((p) => bajaDesde(p)).length;
+  if (ui.filtro === 'baja' && !nBaja) ui.filtro = 'todos';
   const lista = conAv.filter(({ p, av }) => {
+    if (ui.filtro === 'baja') { if (!bajaDesde(p)) return false; }
+    else if (fueraDeUso(p)) return false;
     if (q && !CALC.norm([p.nombre, p.cliente, p.finca, p.cultivo, p.tipoCultivo].join(' ')).includes(q)) return false;
     if (ui.filtro === 'avisos' && !av.some((a) => a.nivel === 'alto')) return false;
     if (ui.filtro === 'vulnerable' && !p.vulnerable) return false;
@@ -395,9 +433,9 @@ function renderPlanes(v) {
   let html = '', cli = null;
   for (const { p, av } of lista) {
     if (p.cliente !== cli) { cli = p.cliente; html += `<div class="grupo-cli">${esc(cli || 'Sin cliente')}</div>`; }
-    html += `<button class="item" data-plan="${p.id}" aria-current="${p.id === ui.planId}"><span class="dot ${nivelPlan(av)}"></span><span class="t"><b>${esc(p.nombre)}</b><span>${esc(p.finca)} · ${esc(p.tipoCultivo || p.cultivo)}</span></span>${p.vulnerable ? '<span class="chip amb" title="Zona vulnerable">ZV</span>' : ''}</button>`;
+    html += `<button class="item" data-plan="${p.id}" aria-current="${p.id === ui.planId}"><span class="dot ${nivelPlan(av)}"></span><span class="t"><b>${esc(p.nombre)}</b><span>${esc(p.finca)} · ${esc(p.tipoCultivo || p.cultivo)}</span></span>${bajaDesde(p) ? `<span class="chip" title="De baja desde ${esc(textoBaja(p))}">baja ${esc(textoBaja(p))}</span>` : ''}${p.vulnerable ? '<span class="chip amb" title="Zona vulnerable">ZV</span>' : ''}</button>`;
   }
-  const filtros = [['todos', 'Todos'], ['avisos', 'Con avisos'], ['vulnerable', 'Zona vulnerable'], ['sincamp', 'Sin campaña ' + ui.camp], ...(IX ? [['sinenlace', `Sin enlazar (${db.planes.filter((x) => !x.mxFin).length})`]] : [])];
+  const filtros = [['todos', 'Todos'], ['avisos', 'Con avisos'], ['vulnerable', 'Zona vulnerable'], ['sincamp', 'Sin campaña ' + ui.camp], ...(IX ? [['sinenlace', `Sin enlazar (${db.planes.filter((x) => !x.mxFin && !fueraDeUso(x)).length})`]] : []), ...(nBaja ? [['baja', `De baja (${nBaja})`]] : [])];
   v.innerHTML = `<div class="planes pv ${ui.verLista ? 'ver-lista' : 'ver-detalle'}">
     <div class="card lista"><div class="busca"><div class="row"><input id="pq" type="search" placeholder="Buscar plan, cliente, finca…" value="${esc(ui.q)}" style="flex:1"><button class="btn peq" id="pNuevo" title="Nuevo plan">+ Nuevo</button></div>
       <div class="filtros">${filtros.map(([k, t]) => `<button data-f="${k}" aria-pressed="${ui.filtro === k}">${esc(t)}</button>`).join('')}</div>
@@ -428,7 +466,7 @@ function renderDetalle(el) {
   }
   const nAv = (d) => av.filter((a) => a.donde === d).length;
   // Otros planes del mismo cliente, para pasar de uno a otro sin volver a la lista
-  const herm = db.planes.filter((x) => (x.cliente || '') === (p.cliente || '')).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  const herm = db.planes.filter((x) => (x.cliente || '') === (p.cliente || '') && (x.id === p.id || !planDeBaja(x))).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   let hermHtml = '';
   if (herm.length > 1) {
     const pal = herm.map((x) => x.nombre.split(/\s+/));
@@ -444,6 +482,7 @@ function renderDetalle(el) {
   el.innerHTML = `<div class="card ${ui.tab === 'fert' ? 'card-fert' : ''}"><div class="cab"><button class="btn peq solo-compacto" id="dLista" title="Volver a la lista de planes">‹ Planes</button><div class="t"><h2>${esc(p.nombre)}</h2>
       <div class="muted">${esc(p.cliente)} › ${esc(p.finca)} · ${esc(p.cultivo)} · ${fmt(p.superficie, 2)} ha · ${fmt(p.arboles, 0)} árboles</div>
       ${hermHtml}<div class="row" style="margin-top:6px">${p.vulnerable ? '<span class="chip amb">Zona vulnerable</span>' : '<span class="chip">No vulnerable</span>'}<span class="chip">${esc(p.grupo)}</span>${p.tipoCultivo ? `<span class="chip v">${esc(p.tipoCultivo)}</span>` : '<span class="chip amb">Sin tipo de cultivo</span>'}${p.mxFin ? `<span class="chip v" title="Enlazado con el maestro de fincas">${esc(p.mxFin)}</span>` : ''}</div></div></div>
+    ${bajaDesde(p) ? `<div class="aviso bajo" style="margin-top:12px;align-items:center"><span><b>De baja desde ${esc(textoBaja(p))}</b>${p.baja.motivo ? ' · ' + esc(p.baja.motivo) : ''}. Desde ese mes no sale en informes, pedidos ni avisos; lo anterior se conserva.</span><span class="spacer"></span><button class="btn peq" id="dAlta">Volver a activar</button></div>` : ''}
     ${camp ? kp : `<div class="aviso alto" style="margin-top:12px"><span>Este plan no tiene datos de la campaña <b>${esc(ui.camp)}</b>.</span><span class="spacer"></span>${Object.keys(p.campanas || {}).length ? `<button class="btn peq" id="dCrear">Crearla copiando de ${esc(Object.keys(p.campanas).sort().slice(-1)[0])}</button>` : `<button class="btn peq" id="dCrear">Crearla vacía</button>`}</div>`}
     ${av.length ? `<details style="margin-top:12px" ${av.some((a) => a.nivel === 'alto') && !compacto() ? 'open' : ''}><summary class="small muted" style="cursor:pointer">Ver avisos (${av.length})</summary><div style="margin-top:8px">${av.map((a) => `<div class="aviso ${a.nivel}"><span class="dot ${a.nivel}" style="margin-top:6px"></span><span>${esc(a.txt)}</span></div>`).join('')}</div></details>` : ''}
     <div class="tabs" role="tablist">${tabs.map(([k, t]) => `<button class="tab" role="tab" data-tab="${k}" aria-selected="${ui.tab === k}">${t}${nAv(k) ? `<span class="c">${nAv(k)}</span>` : ''}</button>`).join('')}</div>
@@ -458,6 +497,7 @@ function renderDetalle(el) {
     const act = $('.hermanos .hp[aria-current="true"]'); if (act && act.scrollIntoView) act.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }; });
   $('#dLista', el).onclick = () => { ui.verLista = true; renderAll(); window.scrollTo(0, 0); };
+  const da = $('#dAlta', el); if (da) da.onclick = () => volverAActivar(p);
   const dc = $('#dCrear', el); if (dc) dc.onclick = () => { commit(() => crearCampana(p, ui.camp)); toast('Campaña ' + ui.camp + ' creada'); };
   const body = $('#tabBody', el);
   if (ui.tab === 'finca') tabFinca(body, p);
@@ -580,7 +620,7 @@ function tabFinca(el, p) {
       <tr>${kc.map((k, i) => `<td><input class="cell" data-kc="${i}" value="${fmtIn(k)}"></td>`).join('')}<td><button class="btn peq" id="fKcGrupo" title="Volver al Kc del grupo">Usar el del grupo</button></td></tr></table></div>
     ${mx}
     ${htmlRD(p)}
-    <div class="row" style="margin-top:18px"><span class="small muted">Importado de <code>${esc((p.origen && p.origen.ruta) || '—')}</code> ${p.origen ? fechaEs(p.origen.importado) : ''}</span><span class="spacer"></span><button class="btn peq" id="fDup">Duplicar plan</button><button class="btn peq rojo" id="fDel">Borrar plan</button></div>`;
+    <div class="row" style="margin-top:18px"><span class="small muted">Importado de <code>${esc((p.origen && p.origen.ruta) || '—')}</code> ${p.origen ? fechaEs(p.origen.importado) : ''}</span><span class="spacer"></span>${bajaDesde(p) ? '<button class="btn peq" id="fAlta">Volver a activar</button>' : '<button class="btn peq" id="fBaja" title="Ya no lo asesoras: deja de salir desde un mes, sin borrar nada">Dar de baja</button>'}<button class="btn peq" id="fDup">Duplicar plan</button><button class="btn peq rojo" id="fDel">Borrar plan</button></div>`;
   enlazarCampos(el, p, (ruta, val) => {
     if (ruta === 'p.tipoCultivo') { const c = CALC.CULTIVOS.find((x) => x.nombre === val); if (c) p.grupo = c.grupo; }
     if (ruta === 'p.mxCli') { p.mxFin = null; }
@@ -595,8 +635,10 @@ function tabFinca(el, p) {
     const c = structuredClone(p); c.id = uid('p'); c.nombre = p.nombre + ' (copia)'; c.origen = null;
     commit((d) => { d.planes.push(c); ui.planId = c.id; }); toast('Plan duplicado');
   };
+  if ($('#fBaja', el)) $('#fBaja', el).onclick = () => darDeBaja(p);
+  if ($('#fAlta', el)) $('#fAlta', el).onclick = () => volverAActivar(p);
   $('#fDel', el).onclick = () => {
-    if (!confirm(`¿Borrar el plan «${p.nombre}»? Se borran sus campañas. Las analíticas no se borran.`)) return;
+    if (!confirm(`¿Borrar el plan «${p.nombre}»? Se borran sus campañas y sus registros. Las analíticas no se borran.\n\nSi ya no lo asesoras (finca vendida, cliente de baja), mejor «Dar de baja»: deja de salir y se conserva el histórico.`)) return;
     commit((d) => { d.planes = d.planes.filter((x) => x.id !== p.id); ui.planId = null; ui.verLista = true; }); toast('Plan borrado');
   };
   const fa = $('#fAuto', el);
@@ -1420,13 +1462,14 @@ function contarInformes() {
   if (!db) return { pendientes: 0 };
   const i = ui.infMes == null ? mesInforme() : ui.infMes;
   let pendientes = 0;
-  for (const p of db.planes) { const c = campDe(p); const inf = c && c.informes && c.informes[i]; if (c && inf && inf.revisado && !inf.fecha) pendientes++; }
+  for (const p of db.planes) { if (bajaEn(p, ui.camp, i)) continue; const c = campDe(p); const inf = c && c.informes && c.informes[i]; if (c && inf && inf.revisado && !inf.fecha) pendientes++; }
   return { pendientes };
 }
 function prepararMes(i) {
   let deAnt = 0, dePrev = 0, nada = 0;
   commit((d) => {
     for (const p of d.planes) {
+      if (bajaEn(p, ui.camp, i)) continue;
       const camp = p.campanas && p.campanas[ui.camp]; if (!camp) continue;
       if (camp.fert && camp.fert[i] && camp.fert[i].lineas && camp.fert[i].lineas.length) continue;
       const ant = campAnteriorCon(p, i);
@@ -1445,7 +1488,8 @@ function prepararMes(i) {
 function renderInformes(v) {
   if (ui.infMes == null) ui.infMes = mesInforme();
   const i = ui.infMes, mesTxt = CALC.MESES[i].toLowerCase();
-  const filas = db.planes.map((p) => ({ p, e: estadoInforme(p, i) }));
+  const filas = db.planes.filter((p) => !bajaEn(p, ui.camp, i)).map((p) => ({ p, e: estadoInforme(p, i) }));
+  const nBajaMes = db.planes.length - filas.length;
   const conCamp = filas.filter((x) => !x.e.sinCamp);
   const nRev = conCamp.filter((x) => x.e.inf.revisado).length, nPdf = conCamp.filter((x) => x.e.inf.fecha).length;
   const nProd = conCamp.filter((x) => x.e.m.lineas.length).length;
@@ -1474,6 +1518,7 @@ function renderInformes(v) {
       <div class="kpi"><span>Revisados</span><strong>${nRev} <small>de ${conCamp.length}</small></strong></div>
       <div class="kpi"><span>PDF hechos</span><strong>${nPdf}</strong></div>
       <div class="kpi ${faltanTxt.length ? 'amb' : ''}"><span>Textos del mes</span><strong>${faltanTxt.length ? 'Faltan' : 'Listos'}</strong></div></div>
+    ${nBajaMes ? `<p class="small muted" style="margin:8px 0 0">${plural(nBajaMes, 'plan de baja no sale', 'planes de baja no salen')} este mes (Planes › filtro «De baja»).</p>` : ''}
     ${faltanTxt.length ? `<div class="aviso" style="margin-top:10px">Faltan los textos de ${esc(mesTxt)}: ${esc(faltanTxt.join(', '))}. Sin ellos, la página 2 sale sin ese bloque.</div>` : ''}
     <div class="row" style="margin-top:14px"><input id="iq" type="search" placeholder="Buscar plan, cliente, finca…" value="${esc(ui.infQ)}" style="flex:1;max-width:340px" class="cell izq">
       <div class="filtros">${filtros.map(([k, tt]) => `<button data-if="${k}" aria-pressed="${ui.infFiltro === k}">${tt}</button>`).join('')}</div>
@@ -1538,7 +1583,7 @@ function renderTextos(v) {
   const t = db.textos[k] || {};
   const prevK = i > 0 ? claveMes(ui.camp, i - 1) : claveMes(String(+ui.camp - 1), 11);
   const prev = db.textos[prevK];
-  const nPorGrupo = Object.fromEntries(CALC.GRUPOS.map((g) => [g, db.planes.filter((p) => p.grupo === g && campDe(p)).length]));
+  const nPorGrupo = Object.fromEntries(CALC.GRUPOS.map((g) => [g, db.planes.filter((p) => p.grupo === g && campDe(p) && !bajaEn(p, ui.camp, i)).length]));
   const nombreG = { CITRICOS: 'Cítricos', FRUTALES: 'Frutales', ALMENDRO: 'Almendro', OLIVOS: 'Olivos' };
   const chips = CALC.MESES.map((mm, j) => { const tt = db.textos[claveMes(ui.camp, j)]; const lleno = tt && ((tt.general || '').trim() || Object.values(tt.fito || {}).some((x) => (x || '').trim())); return `<button class="mes-chip ${j === i ? 'on' : ''}" data-tm="${j}">${mm.slice(0, 3)}${lleno ? '<i></i>' : ''}</button>`; }).join('');
   v.innerHTML = `<div class="card"><div class="row"><h2 style="margin:0">Textos del informe · ${esc(CALC.MESES[i].toLowerCase())} ${esc(ui.camp)}</h2><span class="spacer"></span>
@@ -1799,7 +1844,7 @@ function renderAnaliticas(v) {
 
 /* ---------- AVISOS ---------- */
 function renderAvisos(v) {
-  const filas = db.planes.map((p) => ({ p, av: avisosDe(p) })).filter((x) => x.av.length)
+  const filas = db.planes.filter((p) => !fueraDeUso(p)).map((p) => ({ p, av: avisosDe(p) })).filter((x) => x.av.length)
     .sort((a, b) => b.av.filter((x) => x.nivel === 'alto').length - a.av.filter((x) => x.nivel === 'alto').length || a.p.cliente.localeCompare(b.p.cliente, 'es'));
   const cuenta = {};
   for (const { av } of filas) for (const a of av) { const k = a.txt.replace(/[\d.,]+/g, '#').replace(/\(.*\)/, '').trim(); cuenta[k] = (cuenta[k] || 0) + 1; }
@@ -1832,7 +1877,7 @@ function enlazarGuiaAjustes(v) {
   const campSel = () => ($('#aGCamp', v) ? $('#aGCamp', v).value : ui.camp);
   if ($('#aGApl', v)) $('#aGApl', v).onclick = () => {
     const k = campSel();
-    const planes = db.planes.filter((p) => p.campanas && p.campanas[k]);
+    const planes = db.planes.filter((p) => p.campanas && p.campanas[k] && activoEnCamp(p, k));
     const sinDatos = planes.filter((p) => { const g = GUIA.necesidades(p, k, p.campanas[k], analDePlan(p), db.config.guia); return !g.vals.some((x) => x != null); });
     if (!confirm(`¿Pasar a la guía MAPA los ${planes.length} planes de la campaña ${k}?\n\nSe vacían sus necesidades escritas a mano donde la guía da valor y se pone el reparto de la guía. Se puede deshacer.${sinDatos.length ? `\n\n${plural(sinDatos.length, 'plan no tiene', 'planes no tienen')} datos para la guía (copa, marco o producción) y se quedan como están.` : ''}`)) return;
     let n = 0, r = 0;
@@ -1931,8 +1976,9 @@ function renderAjustes(v) {
   $('#aNube').onclick = () => { conn = 'sin-nube'; renderAll(); };
   if ($('#aOd')) { $('#aOd').onclick = async () => { if (od === 'listo') { od = 'sin-carpeta'; } await conectarOneDrive(); renderAll(); }; $('#aImp').onclick = abrirImportar; $('#aV10').onclick = traerV10; }
   $('#aCamp').onclick = () => {
-    if (!confirm(`¿Crear la campaña ${sig} en los ${db.planes.length} planes?`)) return;
-    let n = 0; commit(() => { for (const p of db.planes) if (crearCampana(p, sig)) n++; }); ui.camp = sig; renderAll(); toast(`Campaña ${sig} creada en ${plural(n, 'plan', 'planes')}`);
+    const act = db.planes.filter((p) => activoEnCamp(p, sig)), nB = db.planes.length - act.length;
+    if (!confirm(`¿Crear la campaña ${sig} en los ${act.length} planes?${nB ? `\n\n${plural(nB, 'plan de baja no la tendrá', 'planes de baja no la tendrán')}.` : ''}`)) return;
+    let n = 0; commit(() => { for (const p of act) if (crearCampana(p, sig)) n++; }); ui.camp = sig; renderAll(); toast(`Campaña ${sig} creada en ${plural(n, 'plan', 'planes')}`);
   };
   $('#aMxOk').onclick = async () => {
     const url = $('#aMxU').value.trim(), clave = $('#aMxK').value.trim();

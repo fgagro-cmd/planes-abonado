@@ -124,6 +124,7 @@ function datosPedidosCliente(cliente, planes, meses) {
     const f = fincas.get(fk), s = f.sectores.length, sup = +p.superficie || 0;
     f.sectores.push({ nombre: corto(k), plan: p.nombre, sup, cultivo: p.cultivo || p.tipoCultivo || '' }); f.sup += sup;
     for (const x of meses) {
+      if (bajaEn(p, x.camp, x.i)) continue;
       const camp = p.campanas && p.campanas[x.camp]; if (!camp) continue;
       for (const l of FERT.mes(p, camp, x.i, ix).lineas) {
         const v = l.w * sup; if (!(v > 0)) continue;
@@ -166,6 +167,8 @@ function renderRegistros(v) {
   const planes = db.planes.filter((p) => !r.cli || (p.cliente || 'Sin cliente') === r.cli).sort((a, b) => (a.cliente || '').localeCompare(b.cliente || '', 'es') || a.nombre.localeCompare(b.nombre, 'es'));
   const elegidos = planes.filter((p) => r.sel[p.id]);
   const meses = mesesIntervalo(r);
+  // Planes de baja en todo el intervalo: se pueden elegir a mano, pero no se marcan solos
+  const activoInt = (p) => (r.tipo === 'plan' || r.tipo === 'rd' ? activoEnCamp(p, r.desdeC) : meses.some((x) => !bajaEn(p, x.camp, x.i)));
   const selMes = (id, val) => `<select class="cell izq" id="${id}" style="width:auto">${CALC.MESES.map((m, k) => `<option value="${k}" ${+val === k ? 'selected' : ''}>${m}</option>`).join('')}</select>`;
   const selCamp = (id, val) => `<select class="cell izq" id="${id}" style="width:auto">${(cs.includes(String(val)) ? cs : [...cs, String(val)].sort()).map((c) => `<option ${String(val) === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`;
   const t = TIPOS_REG.find((x) => x[0] === r.tipo);
@@ -184,7 +187,7 @@ function renderRegistros(v) {
         <div id="rRes" style="margin-top:12px">${regResultados.length ? `<h3>Generados</h3>${regResultados.map((x, k) => `<div class="row small" style="margin:4px 0"><span style="flex:1">${esc(x.nombre)}${x.ruta ? ` <span class="chip v">${esc(x.ruta)}</span>` : x.pendiente ? ' <span class="chip amb">en Drive</span>' : ''}</span><button class="btn peq" data-rver="${k}">Ver</button></div>`).join('')}` : ''}</div></div>
       <div><h3>Planes</h3>
         <div class="row"><select class="cell izq" id="rCli" style="flex:1"><option value="">Todos los clientes</option>${clientes.map((c) => `<option ${r.cli === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select><button class="btn peq" id="rTodos">Marcar todos</button><button class="btn peq" id="rNing">Ninguno</button></div>
-        <div class="lista-imp" style="margin-top:8px;max-height:52vh">${planes.map((p) => `<label><input type="checkbox" data-rp="${p.id}" ${r.sel[p.id] ? 'checked' : ''}> ${esc(p.nombre)} <span class="muted small">${esc(p.cliente)} · ${esc(p.finca)}</span></label>`).join('') || '<p class="muted small" style="padding:8px">Sin planes.</p>'}</div></div></div></div>`;
+        <div class="lista-imp" style="margin-top:8px;max-height:52vh">${planes.map((p) => `<label><input type="checkbox" data-rp="${p.id}" ${r.sel[p.id] ? 'checked' : ''}> ${esc(p.nombre)} <span class="muted small">${esc(p.cliente)} · ${esc(p.finca)}</span>${bajaDesde(p) ? ` <span class="chip">baja ${esc(textoBaja(p))}</span>` : ''}</label>`).join('') || '<p class="muted small" style="padding:8px">Sin planes.</p>'}</div></div></div></div>`;
   const re = () => renderRegistros(v);
   $$('[data-rt]', v).forEach((b) => { b.onclick = () => {
     if (b.dataset.rt === 'pedidos' && r.tipo !== 'pedidos') { const d = mesPedidoDefecto(); r.desdeM = r.hastaM = d.m; r.desdeC = r.hastaC = d.c; }
@@ -192,8 +195,8 @@ function renderRegistros(v) {
   $$('[data-ra]', v).forEach((b) => { b.onclick = () => { r.agrupar = b.dataset.ra; re(); }; });
   [['rDM', 'desdeM'], ['rDC', 'desdeC'], ['rHM', 'hastaM'], ['rHC', 'hastaC']].forEach(([id, k]) => { const e = $('#' + id, v); if (e) e.onchange = () => { r[k] = e.value; re(); }; });
   if ($('#rGu', v)) $('#rGu', v).onchange = (e) => { r.guardar = e.target.checked; };
-  $('#rCli', v).onchange = (e) => { r.cli = e.target.value; r.sel = {}; for (const p of db.planes) if (r.cli && (p.cliente || 'Sin cliente') === r.cli) r.sel[p.id] = true; re(); };
-  $('#rTodos', v).onclick = () => { for (const p of planes) r.sel[p.id] = true; re(); };
+  $('#rCli', v).onchange = (e) => { r.cli = e.target.value; r.sel = {}; for (const p of db.planes) if (r.cli && (p.cliente || 'Sin cliente') === r.cli && activoInt(p)) r.sel[p.id] = true; re(); };
+  $('#rTodos', v).onclick = () => { for (const p of planes) if (activoInt(p)) r.sel[p.id] = true; re(); };
   $('#rNing', v).onclick = () => { r.sel = {}; re(); };
   $$('[data-rp]', v).forEach((c) => { c.onchange = () => { if (c.checked) r.sel[c.dataset.rp] = true; else delete r.sel[c.dataset.rp]; const b = $('#rGen', v); const n = planes.filter((p) => r.sel[p.id]).length; b.disabled = !n || !(meses.length || r.tipo === 'plan' || r.tipo === 'rd'); b.nextElementSibling.textContent = plural(n, 'plan elegido', 'planes elegidos'); if (r.tipo === 'rd') re(); }; });
   $$('[data-rver]', v).forEach((b) => { b.onclick = () => { const x = regResultados[+b.dataset.rver]; verPdf(x.blob, x.nombre); }; });
@@ -203,13 +206,15 @@ function renderRegistros(v) {
 async function generarRegistros(planes, meses) {
   const r = ui.reg, base = { logo: logoCache, autor: db.config.autor || '' };
   const interv = textoIntervalo(meses), docs = [];
+  const mesesDe = (p) => meses.filter((x) => !bajaEn(p, x.camp, x.i));
+  if (r.tipo === 'fert' || r.tipo === 'riego') planes = planes.filter((p) => mesesDe(p).length);
   const carpetaDe = (p) => p.carpeta || ((p.cliente || 'Sin cliente') + '/' + (p.finca || 'Sin finca'));
   const grupos = (r.agrupar === 'cliente' || r.tipo === 'rd') && r.tipo !== 'pedidos'
     ? [...planes.reduce((m, p) => { const k = p.cliente || 'Sin cliente'; (m.get(k) || m.set(k, []).get(k)).push(p); return m; }, new Map()).entries()].map(([cli, ps]) => ({ nombre: cli, planes: ps, carpeta: carpetaDe(ps[0]).split('/')[0] }))
     : planes.map((p) => ({ nombre: p.nombre, planes: [p], carpeta: carpetaDe(p) }));
   const sufijo = meses.length > 1 ? `${CALC.MESES[meses[0].i].slice(0, 3)} ${meses[0].camp}-${CALC.MESES[meses[meses.length - 1].i].slice(0, 3)} ${meses[meses.length - 1].camp}` : meses.length ? `${CALC.MESES[meses[0].i]} ${meses[0].camp}` : '';
-  if (r.tipo === 'fert') for (const g of grupos) docs.push({ nombre: `Registro fertilización ${g.nombre} ${sufijo}.pdf`, carpeta: g.carpeta, blob: PDF.registroFert({ ...base, titulo: `Registro de fertilización · ${g.nombre}`, intervalo: interv, planes: g.planes.map((p) => datosRegFert(p, meses)) }) });
-  if (r.tipo === 'riego') for (const g of grupos) docs.push({ nombre: `Registro riego ${g.nombre} ${sufijo}.pdf`, carpeta: g.carpeta, blob: PDF.registroRiego({ ...base, titulo: `Registro de riego · ${g.nombre}`, intervalo: interv, planes: g.planes.map((p) => datosRegRiego(p, meses)) }) });
+  if (r.tipo === 'fert') for (const g of grupos) docs.push({ nombre: `Registro fertilización ${g.nombre} ${sufijo}.pdf`, carpeta: g.carpeta, blob: PDF.registroFert({ ...base, titulo: `Registro de fertilización · ${g.nombre}`, intervalo: interv, planes: g.planes.map((p) => datosRegFert(p, mesesDe(p))) }) });
+  if (r.tipo === 'riego') for (const g of grupos) docs.push({ nombre: `Registro riego ${g.nombre} ${sufijo}.pdf`, carpeta: g.carpeta, blob: PDF.registroRiego({ ...base, titulo: `Registro de riego · ${g.nombre}`, intervalo: interv, planes: g.planes.map((p) => datosRegRiego(p, mesesDe(p))) }) });
   if (r.tipo === 'plan') for (const g of grupos) { const ds = g.planes.map((p) => datosPlanAnual(p, r.desdeC)).filter(Boolean); if (ds.length) docs.push({ nombre: `Plan de abonado ${g.nombre} ${r.desdeC}.pdf`, carpeta: g.carpeta, blob: PDF.planAnual({ ...base, campana: r.desdeC, planes: ds }) }); }
   if (r.tipo === 'rd') for (const g of grupos) { const d = datosRD(g.nombre, g.planes, r.desdeC); if (d) docs.push({ nombre: `Plan de abonado RD 1051 ${g.nombre} ${r.desdeC}.pdf`, carpeta: g.carpeta, blob: PDF.planRD({ ...base, ...d }) }); }
   if (r.tipo === 'pedidos') {
