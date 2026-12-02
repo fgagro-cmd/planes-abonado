@@ -55,6 +55,12 @@ En **Google Drive**, no en este repositorio (es público: aquí no hay datos de 
 5. En la app: pega la dirección y la clave en «Conectar con Google Drive».
 6. Al cambiar el script (p. ej. versión 1.4, acción `enviados`): pega el código nuevo y haz **Implementar → Gestionar implementaciones → editar (lápiz) → Versión: Nueva versión → Implementar**. La dirección no cambia.
 
+### Pestaña «Planes por mes» (script del 02/12/2026)
+- Cada guardado escribe en la hoja la pestaña **Planes por mes**: una fila por plan activo y mes (campañas desde el año pasado; sin los meses de baja) con su cliente del maestro y si el informe mensual está generado. Solo se reescribe si algo ha cambiado.
+- La lee la **Vista única** para el % de planes enviados del mes, sin esperar a que Asesor marque «Enviado».
+- Para rellenarla a mano: en Apps Script, función **actualizarPlanesPorMes** → Ejecutar.
+- La acción `enviados` manda también la baja de cada plan, para que Asesor (1.5.2) no cuente los planes de baja.
+
 ## Archivos
 | Archivo | Para qué |
 |---|---|

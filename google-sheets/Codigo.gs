@@ -3,19 +3,25 @@
    Cada guardado sube un número de versión: si otro equipo guardó antes, avisa en vez de pisar sus cambios.
    También guarda los PDF hechos en la tablet hasta que el ordenador los pasa a OneDrive,
    y le dice a Asesor qué informes mensuales se han generado (acción «enviados»).
+   Desde el 02/12/2026 escribe además la pestaña «Planes por mes» (una fila por plan y mes, con su informe
+   generado o no), que lee la Vista única para el % de planes enviados sin esperar a Asesor.
 
    Puesta en marcha:
    1. Extensiones → Apps Script → borra lo que haya y pega este código.
    2. Cambia CAMBIA-ESTA-CLAVE por una clave tuya y guarda (icono del disquete).
    3. Arriba elige la función «autorizar» → Ejecutar → acepta los permisos.
    4. Implementar → Nueva implementación → tipo «Aplicación web» → Ejecutar como: Yo → Quién tiene acceso: Cualquier usuario → Implementar.
-   5. Copia la dirección que termina en /exec y pégala en la app con la clave. */
+   5. Copia la dirección que termina en /exec y pégala en la app con la clave.
+
+   Para actualizar el código más adelante (sin cambiar la dirección):
+   pega el código nuevo, guarda, y en Implementar → Gestionar implementaciones → ✏️ → Versión: «Nueva versión» → Implementar. */
 
 const CLAVE = 'CAMBIA-ESTA-CLAVE';
 const DATOS = 'datos.json';
 const COPIAS = 'Copias';
 const PDFS = 'PDF pendientes de OneDrive';
 const TEXTOS = 'textos-pendientes.json';
+const PESTANA_MESES = 'Planes por mes';
 
 function autorizar() {
   carpeta(); SpreadsheetApp.getActive().getName();
@@ -71,7 +77,7 @@ function guardar(req) {
   const v = version();
   if (!req.forzar && Number(req.base) !== v) return { ok: false, error: 'conflicto', version: v, guardado: props().getProperty('guardado') || null };
   if (typeof req.datos !== 'string' || req.datos.length < 10) return { ok: false, error: 'sin datos' };
-  JSON.parse(req.datos); // comprobar que es JSON válido antes de escribir
+  const d = JSON.parse(req.datos); // comprobar que es JSON válido antes de escribir
   let f = archivo(DATOS);
   // Copia del día: la primera vez que se guarda cada día se copia lo que había
   if (f) {
@@ -83,7 +89,55 @@ function guardar(req) {
   const guardado = JSON.stringify({ fecha: new Date().toISOString(), equipo: req.equipo || '', version: nv });
   props().setProperties({ version: String(nv), guardado: guardado });
   registro([new Date(), req.equipo || '', nv, Math.round(req.datos.length / 1024) + ' KB', req.forzar ? 'forzado' : '']);
+  try { escribirPlanesPorMes(d); } catch (err) { /* la pestaña no debe impedir guardar */ }
   return { ok: true, version: nv, guardado: guardado };
+}
+
+/* ---------- Pestaña «Planes por mes» (02/12/2026) ----------
+   Una fila por plan activo y mes de las campañas del año pasado en adelante: si su informe mensual está generado y cuándo.
+   Un plan de baja no sale desde el mes de su baja. La lee la Vista única (% de planes enviados del mes).
+   Solo se reescribe si algo ha cambiado. Para rellenarla a mano: ejecuta «actualizarPlanesPorMes». */
+function filasPlanesPorMes(d) {
+  const desde = new Date().getFullYear() - 1;
+  const filas = [];
+  (d.planes || []).forEach(function (p) {
+    const baja = p.baja && /^\d{4}-\d{2}$/.test(p.baja.desde || '') ? p.baja.desde : null;
+    Object.keys(p.campanas || {}).forEach(function (anio) {
+      if (!/^\d{4}$/.test(anio) || Number(anio) < desde) return;
+      const inf = (p.campanas[anio] || {}).informes || {};
+      for (let i = 0; i < 12; i++) {
+        const ym = anio + '-' + (i < 9 ? '0' : '') + (i + 1);
+        if (baja && ym >= baja) continue;
+        const x = inf[i] || inf[String(i)] || {};
+        filas.push([Number(anio), i + 1, p.mxCli || '', p.cliente || '', p.nombre || '', x.fecha ? 'Sí' : 'No', x.fecha ? String(x.fecha).slice(0, 10) : '']);
+      }
+    });
+  });
+  filas.sort(function (a, b) { return b[0] - a[0] || a[1] - b[1] || String(a[3]).localeCompare(String(b[3])) || String(a[4]).localeCompare(String(b[4])); });
+  return filas;
+}
+function escribirPlanesPorMes(d) {
+  const filas = filasPlanesPorMes(d);
+  const huella = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(filas)));
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName(PESTANA_MESES);
+  if (sh && props().getProperty('huellaMeses') === huella) return false;
+  if (!sh) sh = ss.insertSheet(PESTANA_MESES);
+  const cab = ['Año', 'Mes', 'ID cliente', 'Cliente', 'Plan', 'Generado', 'Fecha informe'];
+  sh.clearContents();
+  sh.getRange(1, 1, 1, cab.length).setValues([cab]).setFontWeight('bold');
+  if (filas.length) sh.getRange(2, 1, filas.length, cab.length).setValues(filas);
+  sh.setFrozenRows(1);
+  props().setProperty('huellaMeses', huella);
+  return true;
+}
+/* Ejecútala una vez a mano después de pegar este código (y cuando quieras forzar la pestaña) */
+function actualizarPlanesPorMes() {
+  const f = archivo(DATOS);
+  if (!f) { Logger.log('No hay datos.json todavía'); return; }
+  props().deleteProperty('huellaMeses');
+  escribirPlanesPorMes(JSON.parse(f.getBlob().getDataAsString('UTF-8')));
+  Logger.log('Pestaña «' + PESTANA_MESES + '» al día: ' + filasPlanesPorMes(JSON.parse(f.getBlob().getDataAsString('UTF-8'))).length + ' filas');
 }
 
 function registro(fila) {
@@ -131,7 +185,8 @@ function enviados(req) {
       });
     });
   });
-  return { ok: true, enviados: out, planes: (d.planes || []).map(function (p) { return { mxCli: p.mxCli || null, cliente: p.cliente || '', plan: p.nombre || '', campanas: Object.keys(p.campanas || {}) }; }) };
+  // baja (02/12/2026): primer mes sin plan (AAAA-MM), para que Asesor no cuente los planes de baja
+  return { ok: true, enviados: out, planes: (d.planes || []).map(function (p) { return { mxCli: p.mxCli || null, cliente: p.cliente || '', plan: p.nombre || '', campanas: Object.keys(p.campanas || {}), baja: p.baja && p.baja.desde || null }; }) };
 }
 
 /* ---------- Textos del informe preparados con Claude ----------
