@@ -7,8 +7,14 @@ const TIPOS_REG = [
   ['riego', 'Registro de riego', 'Días, nº de riegos, horas y m³/ha de cada mes, con el acumulado y la necesidad calculada.'],
   ['rd', 'Plan de abonado RD 1051', 'El plan oficial de cada unidad de producción, como el modelo del RD 1051/2022: un documento por cliente, con sus planes como hojas de cultivo, recintos SIGPAC, suelo, lluvia y riego, necesidades, productos, verificación de límites, medidas y firmas.'],
   ['plan', 'Plan de abonado anual (técnico)', 'El plan de la campaña: analíticas, balance de N, necesidades, reparto mensual, fertilizantes, forma de aplicación y medidas (RD 1051/2022).'],
+  ['r6', 'Registro 6 · Balance de N', 'Modelo oficial del Registro 6 de la Orden de nitratos de 30/11/2026: un PDF por cliente (código REA) con el balance de cada hoja, estimado y, si ya hay producción real, cerrado.'],
+  ['r1', 'Registro 1 · Alertas de lluvia', 'Lluvias de más de 15 mm/día y cómo se ajustaron riego y abonado (punto 11 del anexo I). Apunta abajo las lluvias de la zona; sale un PDF por cliente con las del intervalo.'],
+  ['r2', 'Registro 2 · Declaración CU', 'Declaración responsable de mantenimiento de la instalación de riego y del coeficiente de uniformidad, rellenada con el titular, NIF y REA, para firmar.'],
+  ['r5b', 'Registro 5-B · Estiércol', 'Recepción de estiércoles: fecha, documento, tipo y cantidad, transportista, origen (REGA), recinto de destino y E3 del balance. Los datos se apuntan en Analíticas › estiércol › «Recepción».'],
   ['pedidos', 'Productos para pedidos', 'Un PDF por cliente con la cantidad de cada producto: por finca, cada sector (plan) con el subtotal de la finca, y el total del cliente. Por defecto, el mes siguiente (desde el día 15).']
 ];
+const POR_CAMP = ['plan', 'rd', 'r6', 'r2'];            // se eligen por campaña
+const POR_CLIENTE = ['rd', 'r6', 'r1', 'r2', 'r5b'];     // un PDF por cliente
 const TEXTO_APLICACION = 'Fertirrigación por riego localizado (goteo), con equipo de inyección en el cabezal de riego y depósitos separados según la compatibilidad de los productos.';
 const TEXTO_MEDIDAS = 'Aplicación localizada y fraccionada a lo largo de la campaña según las necesidades del cultivo; fertilizantes disueltos en el agua de riego, sin aplicación sobre la superficie del suelo; dosis ajustadas al balance de nitrógeno y a las analíticas de suelo y agua; uso preferente de formas nítricas frente a la urea y las formas amoniacales.';
 
@@ -168,7 +174,7 @@ function renderRegistros(v) {
   const elegidos = planes.filter((p) => r.sel[p.id]);
   const meses = mesesIntervalo(r);
   // Planes de baja en todo el intervalo: se pueden elegir a mano, pero no se marcan solos
-  const activoInt = (p) => (r.tipo === 'plan' || r.tipo === 'rd' ? activoEnCamp(p, r.desdeC) : meses.some((x) => !bajaEn(p, x.camp, x.i)));
+  const activoInt = (p) => (POR_CAMP.includes(r.tipo) ? activoEnCamp(p, r.desdeC) : meses.some((x) => !bajaEn(p, x.camp, x.i)));
   const selMes = (id, val) => `<select class="cell izq" id="${id}" style="width:auto">${CALC.MESES.map((m, k) => `<option value="${k}" ${+val === k ? 'selected' : ''}>${m}</option>`).join('')}</select>`;
   const selCamp = (id, val) => `<select class="cell izq" id="${id}" style="width:auto">${(cs.includes(String(val)) ? cs : [...cs, String(val)].sort()).map((c) => `<option ${String(val) === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`;
   const t = TIPOS_REG.find((x) => x[0] === r.tipo);
@@ -177,13 +183,15 @@ function renderRegistros(v) {
     <div class="tipos-reg">${TIPOS_REG.map(([k, n]) => `<button data-rt="${k}" aria-pressed="${r.tipo === k}">${n}</button>`).join('')}</div>
     <p class="small" style="margin:10px 0 0">${esc(t[2])}</p>
     <div class="grid2" style="margin-top:14px;align-items:start">
-      <div><h3>${r.tipo === 'plan' || r.tipo === 'rd' ? 'Campaña' : 'Intervalo de meses'}</h3>
-        ${r.tipo === 'plan' || r.tipo === 'rd' ? `<div class="row">${selCamp('rDC', r.desdeC)}</div>` : `<div class="row"><span class="small muted">Desde</span>${selMes('rDM', r.desdeM)}${selCamp('rDC', r.desdeC)}<span class="small muted">hasta</span>${selMes('rHM', r.hastaM)}${selCamp('rHC', r.hastaC)}</div>
+      <div><h3>${POR_CAMP.includes(r.tipo) ? 'Campaña' : 'Intervalo de meses'}</h3>
+        ${POR_CAMP.includes(r.tipo) ? `<div class="row">${selCamp('rDC', r.desdeC)}</div>` : `<div class="row"><span class="small muted">Desde</span>${selMes('rDM', r.desdeM)}${selCamp('rDC', r.desdeC)}<span class="small muted">hasta</span>${selMes('rHM', r.hastaM)}${selCamp('rHC', r.hastaC)}</div>
         <p class="small muted">${meses.length ? plural(meses.length, 'mes', 'meses') + ': ' + esc(textoIntervalo(meses)) : '<span style="color:var(--danger)">El final es anterior al inicio</span>'}</p>`}
         ${r.tipo === 'fert' || r.tipo === 'riego' || r.tipo === 'plan' ? `<h3 style="margin-top:14px">Agrupar</h3><div class="filtros"><button data-ra="plan" aria-pressed="${r.agrupar === 'plan'}">Un PDF por plan</button><button data-ra="cliente" aria-pressed="${r.agrupar === 'cliente'}">Un PDF por cliente</button></div>` : ''}
         ${od !== 'no-disponible' ? `<label class="chk small" style="margin-top:12px"><input type="checkbox" id="rGu" ${r.guardar ? 'checked' : ''}> Guardar en OneDrive (${r.tipo === 'pedidos' ? 'carpeta Planes de abonado' : 'carpeta de cada cliente'})</label>` : '<p class="small muted" style="margin-top:12px">En la tablet los PDF se abren aquí y quedan en Drive; el ordenador los pasa a OneDrive.</p>'}
         ${r.tipo === 'rd' ? `<p class="small muted" style="margin-top:10px">Un PDF por cliente (unidad de producción); cada plan elegido es una hoja de cultivo.</p>${faltasHtml(elegidos, r.desdeC)}` : ''}
-        <div class="row" style="margin-top:14px"><button class="btn p" id="rGen" ${elegidos.length && (meses.length || r.tipo === 'plan' || r.tipo === 'rd') ? '' : 'disabled'}>Generar ${r.tipo === 'pedidos' ? 'PDF por cliente' : r.tipo === 'rd' ? 'PDF por cliente' : 'PDF' + (r.agrupar === 'cliente' ? ' por cliente' : ' por plan')}</button><span class="small muted">${plural(elegidos.length, 'plan elegido', 'planes elegidos')}</span></div>
+        ${['r6', 'r1', 'r2', 'r5b'].includes(r.tipo) ? `<p class="small muted" style="margin-top:10px">Un PDF por cliente${(() => { const sin = [...new Set(elegidos.map(claveTitular))].filter((c) => !(db.titulares[c] || {}).rea); return sin.length ? ` · <span style="color:var(--danger)">sin código REA: ${esc(sin.join(', '))}</span> (pestaña Finca)` : ''; })()}</p>` : ''}
+        <div class="row" style="margin-top:14px"><button class="btn p" id="rGen" ${elegidos.length && (meses.length || POR_CAMP.includes(r.tipo)) ? '' : 'disabled'}>Generar ${r.tipo === 'pedidos' || POR_CLIENTE.includes(r.tipo) ? 'PDF por cliente' : 'PDF' + (r.agrupar === 'cliente' ? ' por cliente' : ' por plan')}</button><span class="small muted">${plural(elegidos.length, 'plan elegido', 'planes elegidos')}</span></div>
+        ${r.tipo === 'r1' ? htmlLluvias() : ''}
         <div id="rRes" style="margin-top:12px">${regResultados.length ? `<h3>Generados</h3>${regResultados.map((x, k) => `<div class="row small" style="margin:4px 0"><span style="flex:1">${esc(x.nombre)}${x.ruta ? ` <span class="chip v">${esc(x.ruta)}</span>` : x.pendiente ? ' <span class="chip amb">en Drive</span>' : ''}</span><button class="btn peq" data-rver="${k}">Ver</button></div>`).join('')}` : ''}</div></div>
       <div><h3>Planes</h3>
         <div class="row"><select class="cell izq" id="rCli" style="flex:1"><option value="">Todos los clientes</option>${clientes.map((c) => `<option ${r.cli === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select><button class="btn peq" id="rTodos">Marcar todos</button><button class="btn peq" id="rNing">Ninguno</button></div>
@@ -198,8 +206,9 @@ function renderRegistros(v) {
   $('#rCli', v).onchange = (e) => { r.cli = e.target.value; r.sel = {}; for (const p of db.planes) if (r.cli && (p.cliente || 'Sin cliente') === r.cli && activoInt(p)) r.sel[p.id] = true; re(); };
   $('#rTodos', v).onclick = () => { for (const p of planes) if (activoInt(p)) r.sel[p.id] = true; re(); };
   $('#rNing', v).onclick = () => { r.sel = {}; re(); };
-  $$('[data-rp]', v).forEach((c) => { c.onchange = () => { if (c.checked) r.sel[c.dataset.rp] = true; else delete r.sel[c.dataset.rp]; const b = $('#rGen', v); const n = planes.filter((p) => r.sel[p.id]).length; b.disabled = !n || !(meses.length || r.tipo === 'plan' || r.tipo === 'rd'); b.nextElementSibling.textContent = plural(n, 'plan elegido', 'planes elegidos'); if (r.tipo === 'rd') re(); }; });
+  $$('[data-rp]', v).forEach((c) => { c.onchange = () => { if (c.checked) r.sel[c.dataset.rp] = true; else delete r.sel[c.dataset.rp]; const b = $('#rGen', v); const n = planes.filter((p) => r.sel[p.id]).length; b.disabled = !n || !(meses.length || POR_CAMP.includes(r.tipo)); b.nextElementSibling.textContent = plural(n, 'plan elegido', 'planes elegidos'); if (r.tipo === 'rd') re(); }; });
   $$('[data-rver]', v).forEach((b) => { b.onclick = () => { const x = regResultados[+b.dataset.rver]; verPdf(x.blob, x.nombre); }; });
+  if (r.tipo === 'r1') enlazarLluvias(v, re);
   $('#rGen', v).onclick = async () => { $('#rGen', v).disabled = true; try { await generarRegistros(planes.filter((p) => r.sel[p.id]), meses); } catch (e) { toast('No se pudo generar: ' + (e.message || e), true); } re(); };
 }
 
@@ -209,7 +218,7 @@ async function generarRegistros(planes, meses) {
   const mesesDe = (p) => meses.filter((x) => !bajaEn(p, x.camp, x.i));
   if (r.tipo === 'fert' || r.tipo === 'riego') planes = planes.filter((p) => mesesDe(p).length);
   const carpetaDe = (p) => p.carpeta || ((p.cliente || 'Sin cliente') + '/' + (p.finca || 'Sin finca'));
-  const grupos = (r.agrupar === 'cliente' || r.tipo === 'rd') && r.tipo !== 'pedidos'
+  const grupos = (r.agrupar === 'cliente' || POR_CLIENTE.includes(r.tipo)) && r.tipo !== 'pedidos'
     ? [...planes.reduce((m, p) => { const k = p.cliente || 'Sin cliente'; (m.get(k) || m.set(k, []).get(k)).push(p); return m; }, new Map()).entries()].map(([cli, ps]) => ({ nombre: cli, planes: ps, carpeta: carpetaDe(ps[0]).split('/')[0] }))
     : planes.map((p) => ({ nombre: p.nombre, planes: [p], carpeta: carpetaDe(p) }));
   const sufijo = meses.length > 1 ? `${CALC.MESES[meses[0].i].slice(0, 3)} ${meses[0].camp}-${CALC.MESES[meses[meses.length - 1].i].slice(0, 3)} ${meses[meses.length - 1].camp}` : meses.length ? `${CALC.MESES[meses[0].i]} ${meses[0].camp}` : '';
@@ -217,6 +226,10 @@ async function generarRegistros(planes, meses) {
   if (r.tipo === 'riego') for (const g of grupos) docs.push({ nombre: `Registro riego ${g.nombre} ${sufijo}.pdf`, carpeta: g.carpeta, blob: PDF.registroRiego({ ...base, titulo: `Registro de riego · ${g.nombre}`, intervalo: interv, planes: g.planes.map((p) => datosRegRiego(p, mesesDe(p))) }) });
   if (r.tipo === 'plan') for (const g of grupos) { const ds = g.planes.map((p) => datosPlanAnual(p, r.desdeC)).filter(Boolean); if (ds.length) docs.push({ nombre: `Plan de abonado ${g.nombre} ${r.desdeC}.pdf`, carpeta: g.carpeta, blob: PDF.planAnual({ ...base, campana: r.desdeC, planes: ds }) }); }
   if (r.tipo === 'rd') for (const g of grupos) { const d = datosRD(g.nombre, g.planes, r.desdeC); if (d) docs.push({ nombre: `Plan de abonado RD 1051 ${g.nombre} ${r.desdeC}.pdf`, carpeta: g.carpeta, blob: PDF.planRD({ ...base, ...d }) }); }
+  if (r.tipo === 'r6') for (const g of grupos) { const d = datosR6(g.nombre, g.planes, r.desdeC); if (d.hojas.length) docs.push({ nombre: `Registro 6 Balance N ${g.nombre} ${r.desdeC}.pdf`, carpeta: g.carpeta, blob: PDF.registro6({ ...base, ...d }) }); }
+  if (r.tipo === 'r2') for (const g of grupos) docs.push({ nombre: `Registro 2 Declaracion CU ${g.nombre} ${r.desdeC}.pdf`, carpeta: g.carpeta, blob: PDF.registro2({ ...base, ...datosR2(g.nombre, g.planes, r.desdeC) }) });
+  if (r.tipo === 'r1') for (const g of grupos) { const d = datosR1(g.nombre, g.planes, meses); docs.push({ nombre: `Registro 1 Alertas lluvia ${g.nombre} ${sufijo}.pdf`, carpeta: g.carpeta, blob: PDF.registro1({ ...base, intervalo: interv, ...d }) }); }
+  if (r.tipo === 'r5b') for (const g of grupos) { const d = datosR5B(g.nombre, g.planes, meses); if (d.filas.length) docs.push({ nombre: `Registro 5-B Estiercol ${g.nombre} ${sufijo}.pdf`, carpeta: g.carpeta, blob: PDF.registro5b({ ...base, intervalo: interv, ...d }) }); }
   if (r.tipo === 'pedidos') {
     const porCli = planes.reduce((m, p) => { const k = p.cliente || 'Sin cliente'; (m.get(k) || m.set(k, []).get(k)).push(p); return m; }, new Map());
     for (const [cli, ps] of [...porCli.entries()].sort((a, b) => a[0].localeCompare(b[0], 'es'))) {
@@ -441,5 +454,91 @@ function datosRD(cliente, planes, campKey) {
     totUP: [0, 1, 2].map((j) => hojas.reduce((s, h) => s + h.totUP[j], 0)), estKg: hojas.reduce((s, h) => s + h.estKg, 0), estMS: hojas.reduce((s, h) => s + h.estMS, 0), moKg: hojas.reduce((s, h) => s + h.moKg, 0),
     objetivoMO: rdTxt('objetivoMO'), medidas: conf.medidas || TEXTO_MEDIDAS, prohibiciones: rdTxt('prohibiciones') + textoVulnerable(planes), almacenamiento: rdTxt('almacenamiento'), proteccion: rdTxt('proteccion'), asesoramiento: rdTxt('asesoramiento'), cuaderno: rdTxt('cuaderno'),
     autor: c.asesor || db.config.autor || '', recintos: hojas.flatMap((h) => h.recintos.map((r) => ({ ...r, hoja: h.corto })))
+  };
+}
+
+/* ======================================================================
+   Registros del anexo IV de la Orden de nitratos de 30/11/2026 (1.12)
+   ====================================================================== */
+const reaDe = (cli) => ((db.titulares || {})[cli] || {}).rea || '';
+const nombreTitular = (cli, planes) => (planes.find((p) => p.titular) || {}).titular || cli;
+function recintosTxt(p) {
+  const rs = p.sigpac || [];
+  if (rs.length) return rs.map((r) => `${r.municipio || r.mun || ''} ${r.pol}-${r.par}-${r.rec}`.trim()).join('; ');
+  return p.recintos || '–';
+}
+/* Registro 6: balance de N por hoja (estimado y, si hay producción real, cerrado) */
+function datosR6(cli, planes, campKey) {
+  const fila = (b) => {
+    if (!b) return null;
+    const nm = b.no3s != null ? b.no3s * 5 * 0.226 : null;
+    const D = b.est.reduce((t, e) => t + (+e.dosis || 0), 0) / 1000;
+    return { nm, fA: b.fa ? b.fa.valor / 100 : null, fB: b.fb ? b.fb.valor : null, E1: b.E1, H: b.hum ? b.hum.valor : null, E2: b.E2, D, N: D ? b.E3 / D : null, E3: b.E3, R: b.dosisRiego, A: b.no3w, E4: b.E4, P: b.prod, EX: b.coef, S1: b.S1, aporte: b.aporteBruto };
+  };
+  const hojas = planes.filter((p) => p.campanas && p.campanas[campKey]).map((p) => {
+    const camp = p.campanas[campKey], A = analDePlan(p);
+    const bE = CALC.balanceN(p, camp, A, 'estimado', cfg());
+    const bC = CALC.num(camp.produccionReal) ? CALC.balanceN(p, camp, A, 'cerrado', cfg()) : null;
+    return {
+      nombre: p.nombre, cultivo: p.cultivo || p.tipoCultivo || '–', sigpac: recintosTxt(p), ha: p.superficie, riego: 'Localizado (goteo)', lineas: `${p.lineas || 1} por fila`,
+      periodo: `Campaña ${campKey}`, enmienda: bE.est.length ? [...new Set(bE.est.map((e) => e.tipo || e.nombre))].join(', ') : 'Ninguna',
+      agua: (A.agua && A.agua.nombre) || '–', zv: CALC.zvTxt(p), est: fila(bE), cer: fila(bC)
+    };
+  });
+  return { cliente: cli, titular: nombreTitular(cli, planes), rea: reaDe(cli), campana: campKey, hojas };
+}
+/* Registro 2: declaración responsable de mantenimiento de la instalación de riego */
+function datosR2(cli, planes, campKey) {
+  const t = (db.titulares || {})[cli] || {};
+  return { cliente: cli, titular: nombreTitular(cli, planes), nif: t.nif || '', rea: t.rea || '', campana: campKey, fincas: [...new Set(planes.map((p) => p.finca).filter(Boolean))].join(', ') };
+}
+const clavesMes = (meses) => new Set(meses.map((x) => `${x.camp}-${String(x.i + 1).padStart(2, '0')}`));
+/* Registro 1: lluvias de más de 15 mm/día del intervalo */
+function datosR1(cli, planes, meses) {
+  const claves = clavesMes(meses);
+  const filas = (db.lluvias || []).filter((l) => l.fecha && claves.has(String(l.fecha).slice(0, 7))).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  return { cliente: cli, titular: nombreTitular(cli, planes), rea: reaDe(cli), fincas: [...new Set(planes.map((p) => p.finca).filter(Boolean))].join(', '), filas };
+}
+/* Registro 5-B: estiércoles con fecha de aplicación en el intervalo */
+function datosR5B(cli, planes, meses) {
+  const claves = clavesMes(meses), camps = [...new Set(meses.map((x) => x.camp))], filas = [];
+  for (const p of planes) for (const ck of camps) {
+    const camp = p.campanas && p.campanas[ck]; if (!camp || !(camp.estiercoles || []).length) continue;
+    const b = CALC.balanceN(p, camp, analDePlan(p), 'estimado', cfg());
+    camp.estiercoles.forEach((e, i) => {
+      if (!e.fecha || !claves.has(String(e.fecha).slice(0, 7))) return;
+      const be = b.est[i] || {}, kg = (+e.dosis || 0) * (+p.superficie || 0);
+      filas.push({ fecha: e.fecha, doc: e.doc || '', tipo: `${be.tipo || be.nombre || 'Estiércol'}: ${fmt(kg, 0)} kg`,
+        transp: [e.transp, e.autor && 'DGMA ' + e.autor, e.sandach && 'SANDACH ' + e.sandach].filter(Boolean).join(' · '), matricula: e.matricula || '',
+        origen: [e.ganadero, e.rega && 'REGA ' + e.rega, e.operador].filter(Boolean).join(' · '), destino: e.recinto || recintosTxt(p), e3: (+e.anio || 1) === 1 ? be.nMin : null, plan: p.nombre });
+    });
+  }
+  filas.sort((a, b) => a.fecha.localeCompare(b.fecha));
+  return { cliente: cli, titular: nombreTitular(cli, planes), rea: reaDe(cli), filas };
+}
+/* Lluvias de más de 15 mm/día de la zona (db.lluvias), para el Registro 1 */
+const LLUVIA_DEF = { riego: 'Riego suspendido el día de la lluvia y reanudado según la humedad del suelo', abono: 'Sin fertirrigación hasta la normalización del riego' };
+function htmlLluvias() {
+  const ls = (db.lluvias || []).slice().sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+  return `<h3 style="margin-top:16px">Lluvias de más de 15 mm/día</h3>
+    <p class="small muted">Valen para todos los clientes de la zona. Medidas con pluviómetro propio o la estación más cercana (SIAM, AEMET). Con aviso rojo por lluvias está prohibido regar y abonar.</p>
+    <div style="overflow-x:auto"><table class="t small"><tr><th>Fecha</th><th class="n">mm</th><th>Estación</th><th>Actuación riego</th><th>Actuación abonado</th><th>Normalización</th><th></th></tr>
+    ${ls.map((l) => `<tr><td><input type="date" class="cell izq" data-ll="${l.id}" data-c="fecha" value="${esc(l.fecha || '')}" style="width:auto"></td>
+      <td class="w"><input class="cell" data-ll="${l.id}" data-c="mm" value="${fmtIn(l.mm)}" style="width:60px"></td>
+      <td><input class="cell izq" data-ll="${l.id}" data-c="estacion" value="${esc(l.estacion || '')}" placeholder="Pluviómetro propio / SIAM"></td>
+      <td><input class="cell izq" data-ll="${l.id}" data-c="riego" value="${esc(l.riego || '')}"></td>
+      <td><input class="cell izq" data-ll="${l.id}" data-c="abono" value="${esc(l.abono || '')}"></td>
+      <td><input type="date" class="cell izq" data-ll="${l.id}" data-c="normal" value="${esc(l.normal || '')}" style="width:auto"></td>
+      <td><button class="btn peq rojo" data-lldel="${l.id}">Quitar</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">Sin lluvias apuntadas.</td></tr>'}</table></div>
+    <button class="btn peq" id="llAdd" style="margin-top:8px">+ Añadir lluvia</button>`;
+}
+function enlazarLluvias(v, re) {
+  $$('[data-ll]', v).forEach((i) => { i.onchange = () => { commit((d) => { const l = d.lluvias.find((x) => x.id === i.dataset.ll); if (l) l[i.dataset.c] = i.dataset.c === 'mm' ? CALC.num(i.value) : i.value.trim(); }, { render: false }); }; });
+  $$('[data-lldel]', v).forEach((b) => { b.onclick = () => { commit((d) => { d.lluvias = d.lluvias.filter((x) => x.id !== b.dataset.lldel); }, { render: false }); re(); }; });
+  const add = $('#llAdd', v);
+  if (add) add.onclick = () => {
+    const ult = (db.lluvias || []).slice(-1)[0];
+    commit((d) => { d.lluvias = d.lluvias || []; d.lluvias.push({ id: 'll' + Date.now().toString(36), fecha: new Date().toISOString().slice(0, 10), mm: null, estacion: ult ? ult.estacion : '', riego: LLUVIA_DEF.riego, abono: LLUVIA_DEF.abono, normal: '' }); }, { render: false });
+    re();
   };
 }

@@ -2,7 +2,7 @@
 /* Planes de abonado · FG Agro — app de escritorio (Edge o Chrome en Windows).
    Fase 1: planes (fincas), analíticas compartidas, riego y balance de N con PDF estimado y cerrado.
    Los datos viven en OneDrive (carpeta «_App planes de abonado»), no en el código. */
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.12.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -53,7 +53,7 @@ function migrar(d) {
   d.config.rd = { ...v.config.rd, ...(d.config.rd || {}) };
   const g = d.config.guia || {};
   d.config.guia = { ...v.config.guia, ...g, plena: { ...v.config.guia.plena, ...(g.plena || {}) } };
-  d.textos = d.textos || {}; d.titulares = d.titulares || {}; d.programas = d.programas || [];
+  d.textos = d.textos || {}; d.titulares = d.titulares || {}; d.programas = d.programas || []; d.lluvias = d.lluvias || [];
   d.planes = d.planes || []; d.analiticas = d.analiticas || []; d.repartos = d.repartos || []; d.productos = d.productos || [];
   // 1.11.0: tipo de zona vulnerable. Los planes con la casilla marcada pasan a «ZV nueva» (Mula); p.vulnerable sigue igual
   for (const p of d.planes) { if (p.zv !== 'nueva' && p.zv !== 'previa' && p.zv !== '') p.zv = p.vulnerable ? 'nueva' : ''; p.vulnerable = !!p.zv; }
@@ -702,11 +702,12 @@ function tabAnaliticas(el, p, camp) {
       ${w ? '<button class="btn peq" id="aAguaEd">Editar</button>' : ''}<button class="btn peq" id="aAguaN">+ Nueva</button></div>${resumenAgua(w)}</div></div>
     <h3 style="margin-top:20px">Estiércoles y enmiendas orgánicas · campaña ${esc(ui.camp)}</h3>
     ${camp ? `<p class="small muted">Restan N, P, K, Ca y Mg siempre, sea o no zona vulnerable. El año de aplicación marca el % de N que se mineraliza (tabla 4).</p>
-    <table class="t"><tr><th>Analítica de estiércol</th><th class="n">Dosis (kg/ha)</th><th>Año</th><th class="n">N total (kg/ha)</th><th class="n">N mineralizado</th><th></th></tr>
+    <table class="t"><tr><th>Analítica de estiércol</th><th class="n">Dosis (kg/ha)</th><th>Año</th><th>Fecha de aplicación</th><th class="n">N total (kg/ha)</th><th class="n">N mineralizado</th><th></th></tr>
     ${(camp.estiercoles || []).map((e, i) => { const b = CALC.balanceN(p, { ...camp, estiercoles: [e] }, analDePlan(p), 'estimado', cfg()).est[0] || {}; return `<tr><td><select class="cell izq" data-est="${i}" data-c="analId">${ests.map((a) => `<option value="${a.id}" ${a.id === e.analId ? 'selected' : ''}>${esc(a.nombre)} · ${esc((a.v && a.v.tipo) || '')} · ${fechaEs(a.fecha)}</option>`).join('')}</select></td>
       <td class="w"><input class="cell" data-est="${i}" data-c="dosis" value="${fmtIn(e.dosis)}"></td>
       <td><select class="cell izq" data-est="${i}" data-c="anio">${[1, 2, 3].map((n) => `<option value="${n}" ${+e.anio === n ? 'selected' : ''}>${n}º año</option>`).join('')}</select></td>
-      <td class="n">${fmt(b.nTotal, 1)}</td><td class="n">${fmt(b.nMin, 1)}</td><td><button class="btn peq rojo" data-estdel="${i}">Quitar</button></td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">No se aplica estiércol esta campaña.</td></tr>'}
+      <td><input type="date" class="cell izq" data-est="${i}" data-c="fecha" value="${esc(e.fecha || '')}" style="width:auto"></td>
+      <td class="n">${fmt(b.nTotal, 1)}</td><td class="n">${fmt(b.nMin, 1)}</td><td><div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn peq" data-est5b="${i}" title="Datos de la recepción para el Registro 5-B">Recepción${e.doc || e.rega ? ' ✓' : ''}</button><button class="btn peq rojo" data-estdel="${i}">Quitar</button></div></td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">No se aplica estiércol esta campaña.</td></tr>'}
     </table><div class="row" style="margin-top:8px"><button class="btn peq" id="aEstAdd" ${ests.length ? '' : 'disabled'}>+ Añadir estiércol</button><button class="btn peq" id="aEstN">+ Nueva analítica de estiércol</button></div>` : '<p class="muted">Crea antes la campaña.</p>'}`;
   $('#aSuelo', el).onchange = (e) => { commit(() => { p.analSuelo = e.target.value || null; }, { render: false }); renderDetalleSoloCuerpo(); };
   $('#aAgua', el).onchange = (e) => { commit(() => { p.analAgua = e.target.value || null; }, { render: false }); renderDetalleSoloCuerpo(); };
@@ -717,12 +718,25 @@ function tabAnaliticas(el, p, camp) {
   if (!camp) return;
   $$('[data-est]', el).forEach((inp) => inp.addEventListener('change', () => {
     const i = +inp.dataset.est, c = inp.dataset.c;
-    commit(() => { const e = camp.estiercoles[i]; e[c] = c === 'analId' ? inp.value : (CALC.num(inp.value) ?? 0); }, { render: false });
+    commit(() => { const e = camp.estiercoles[i]; e[c] = c === 'analId' || c === 'fecha' ? inp.value : (CALC.num(inp.value) ?? 0); }, { render: false });
     renderDetalleSoloCuerpo();
   }));
+  $$('[data-est5b]', el).forEach((b) => { b.onclick = () => editarRecepcion(p, camp, +b.dataset.est5b); });
   $$('[data-estdel]', el).forEach((b) => { b.onclick = () => { commit(() => { camp.estiercoles.splice(+b.dataset.estdel, 1); }, { render: false }); renderDetalleSoloCuerpo(); }; });
   $('#aEstAdd', el).onclick = () => { commit(() => { camp.estiercoles = camp.estiercoles || []; camp.estiercoles.push({ analId: ests[0].id, dosis: 0, anio: 1 }); }, { render: false }); renderDetalleSoloCuerpo(); };
   $('#aEstN', el).onclick = () => editarAnalitica({ tipo: 'estiercol', v: { tipo: CALC.TABLAS.estiercol[0].tipo }, u: {} }, p);
+}
+
+/* Datos de recepción de un estiércol para el Registro 5-B (Orden 30/11/2026, anexo IV) */
+const CAMPOS_5B = [['doc', 'Nº documento comercial'], ['transp', 'Transportista (nombre)'], ['autor', 'Autorización DGMA'], ['sandach', 'Código SANDACH'], ['matricula', 'Matrícula del vehículo'],
+  ['ganadero', 'Ganadero de origen'], ['rega', 'Código REGA de origen'], ['operador', 'Operador de origen (planta de compost, biogás…)'], ['recinto', 'Recinto SIGPAC de destino (vacío = los del plan)']];
+function editarRecepcion(p, camp, i) {
+  const e = camp.estiercoles[i]; if (!e) return;
+  const m = modal('Recepción del estiércol · Registro 5-B', `<p class="small muted">Lo que debe darte el ganadero o el gestor (anexo VII del RD 1051/2022). Sale en Registros › «Registro 5-B». Si es zona con REMODEGA, no hace falta.</p>
+    <div class="grid2">${CAMPOS_5B.map(([k, t]) => `<label class="fld"><span>${t}</span><input data-r5="${k}" value="${esc(e[k] || '')}"></label>`).join('')}</div>`,
+  { pie: '<span class="spacer"></span><button class="btn" data-cerrar>Cancelar</button><button class="btn p" id="r5Ok">Guardar</button>' });
+  $$('[data-cerrar]', m).forEach((b) => { b.onclick = cerrarModal; });
+  $('#r5Ok', m).onclick = () => { commit(() => { $$('[data-r5]', m).forEach((x) => { e[x.dataset.r5] = x.value.trim(); }); }, { render: false }); cerrarModal(); renderDetalleSoloCuerpo(); };
 }
 
 /* Editor de una analítica (nueva o existente). paraPlan: se enlaza al plan al crearla. */

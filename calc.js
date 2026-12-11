@@ -420,6 +420,27 @@
       const largos = (camp.riego || []).map((m, i) => (m && n0(m.n) && n0(m.h) > (T.horasMaxRiego || 5) ? MESES[i].slice(0, 3).toLowerCase() : null)).filter(Boolean);
       if (largos.length) add('medio', `Riegos de más de ${T.horasMaxRiego || 5} h seguidas (${largos.join(', ')}): prohibidos en zona vulnerable; pártelos en dos`, 'riego');
     }
+    if (zv) {
+      // Estiércol (Orden 30/11/2026): no en el periodo de exclusión (en hueso, almendro y olivo solo antes de brotación y justificado) y como abonado de fondo ≤ 25 % del N total
+      const ex = T.exclusion && T.exclusion[plan.grupo];
+      let e3a1 = 0;
+      (camp.estiercoles || []).forEach((e, i) => {
+        const be = b.est[i] || {};
+        if ((+e.anio || 1) !== 1) return;
+        e3a1 += n0(be.nMin);
+        const f = String(e.fecha || ''); const m = /^\d{4}-\d{2}/.test(f) ? +f.slice(5, 7) - 1 : null;
+        if (m == null) { add('bajo', `Estiércol «${be.nombre || 'sin nombre'}»: pon la fecha de aplicación (zona vulnerable)`, 'analiticas'); return; }
+        if (ex && ex.meses.includes(m)) {
+          if (plan.grupo === 'CITRICOS') add('alto', `Estiércol aplicado en ${MESES[m].toLowerCase()}: en cítricos no se permite en el periodo de exclusión (noviembre a enero)`, 'analiticas');
+          else add('medio', `Estiércol en ${MESES[m].toLowerCase()} (periodo de exclusión): solo antes de la brotación, justificado técnicamente y aprovechando la sazón tras una lluvia`, 'analiticas');
+        }
+      });
+      const totN = e3a1 + n0(b.nAplicado);
+      if (e3a1 > 0.05 && totN > 0 && e3a1 / totN > 0.25 + 1e-9) add('alto', `Estiércol de fondo: ${r2(e3a1, 1)} kg N/ha el primer año = ${Math.round(e3a1 / totN * 100)} % del N total; en riego localizado como máximo el 25 %`, 'analiticas');
+      // Balance cerrado de la campaña anterior
+      const prev = String(+campKey - 1), pc = plan.campanas && plan.campanas[prev];
+      if (pc && num(pc.produccionEst) && !num(pc.produccionReal) && hoy >= new Date(`${campKey}-01-01T00:00:00`)) add('medio', `Cierra el balance de N de la campaña ${prev}: falta la producción real (pestaña Balance N de ${prev})`, 'balance');
+    }
     if (!num(camp.produccionEst)) add('medio', 'Falta la producción estimada', 'balance');
     if (!num(camp.coefExtraccion)) add('medio', 'Falta el coeficiente de extracción', 'balance');
     if (camp.plantillaProd) add('bajo', 'Producción y coeficiente de plantilla (20 t/ha · 6 kg N/t): revísalos', 'balance');

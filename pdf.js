@@ -472,7 +472,7 @@
       footStyles: { font: fn.b[0], fontStyle: fn.b[1], fontSize: fs, textColor: C.verde, fillColor: C.claro },
       columnStyles: cols,
       didParseCell: (h) => {
-        if (h.section === 'head' && cols[h.column.index] && cols[h.column.index].halign) h.cell.styles.halign = cols[h.column.index].halign;
+        if ((h.section === 'head' || h.section === 'foot') && cols[h.column.index] && cols[h.column.index].halign) h.cell.styles.halign = cols[h.column.index].halign;
         if (h.section === 'body') { h.cell.styles.fillColor = h.row.index % 2 ? [255, 255, 255] : C.claro2; if (sub.includes(h.row.index)) { h.cell.styles.fillColor = C.claro; h.cell.styles.font = fn.s[0]; h.cell.styles.fontStyle = fn.s[1]; h.cell.styles.textColor = C.verde; } }
       },
       didDrawPage: () => { doc.setDrawColor(...C.borde); }
@@ -726,5 +726,95 @@
     return doc.output('blob');
   }
 
-  root.PDF = { balance, informe, registroFert, registroRiego, planAnual, pedidos, planRD };
+
+  /* ---------- Registros del anexo IV de la Orden de nitratos de 30/11/2026 (1.12) ---------- */
+  const ORDEN = 'Orden de 30/11/2026, programa de actuación de zonas vulnerables de la Región de Murcia (BORM nº 279), anexo IV';
+  const n2 = (v) => num(v, 2);
+  function nota(o, txt, y, s = 7.4) { const { K } = o; const ls = K.lineas(txt, o.AW, 'n', s); K.t(ls, M, y + 2, { s, c: C.gris }); return y + 2 + ls.length * (s * 0.494) + 2; }
+
+  /* d = { cliente, titular, rea, campana, logo, autor, hojas:[{ nombre, cultivo, sigpac, ha, riego, lineas, periodo, enmienda, agua, zv, est:{nm,fA,fB,E1,H,E2,D,N,E3,R,A,E4,P,EX,S1,aporte}, cer|null }] } */
+  function registro6(d) {
+    const o = docReg(false), { doc, K } = o;
+    d.hojas.forEach((h, k) => {
+      if (k) doc.addPage();
+      let y = cabReg(o, 'Registro 6 · Balance de nitrógeno', `${h.nombre} · ${d.campana}`, d.logo);
+      y = datosReg(o, [['Código REA', d.rea], ['Titular', d.titular], ['Cultivo', h.cultivo], ['Nº ha', `${n2(h.ha)} ha`], ['Referencias SIGPAC', h.sigpac], ['Sistema de riego', h.riego],
+        ['Líneas de portaemisores', h.lineas], ['Periodo de cultivo', h.periodo], ['Enmienda orgánica', h.enmienda], ['Origen del agua de riego', h.agua], ['Zona vulnerable', h.zv]], y, 3);
+      const cer = !!h.cer, v = (b, key, dd = 1) => (b ? num(b[key], dd) : '–');
+      const fila = (t, key, dd = 1) => [t, v(h.est, key, dd), cer ? v(h.cer, key, dd) : ''];
+      const sub = [3, 6, 9, 12, 15], body = [
+        fila('Nmin inicial del suelo (kg N/ha) · Nm', 'nm'), fila('Factor de agotamiento de nitratos (tabla 2) · fA', 'fA', 2), fila('Minoración por suelo humectado (tabla 3) · fB', 'fB', 2),
+        fila('E1 = Nm × fA × fB (kg N/ha)', 'E1'),
+        fila('N de la mineralización de la materia orgánica (tabla 6) · H (kg N/ha)', 'H'), fila('Minoración por suelo humectado (tabla 3) · fB', 'fB', 2),
+        fila('E2 = H × fB (kg N/ha)', 'E2'),
+        fila('Materiales orgánicos · D (t/ha)', 'D', 2), fila('N mineralizado del material orgánico (tabla 4 o analítica) · N (kg N/t)', 'N', 2),
+        fila('E3 = D × N (kg N/ha)', 'E3'),
+        fila('Dosis de riego · R (m³/ha)', 'R', 0), fila('Nitratos en el agua de riego · A (mg NO₃/L)', 'A'),
+        fila('E4 = tabla 7 (kg N/ha)', 'E4'),
+        fila('Producción estimada · P (t/ha)', 'P'), fila('Extracciones del cultivo (tabla 5) · EX (kg N/t)', 'EX', 2),
+        fila('S1 = P × EX (kg N/ha)', 'S1')
+      ];
+      y = tablaReg(o, { y, body, sub, head: ['1. ENTRADAS Y 2. SALIDAS DE N', 'ESTIMADO', cer ? 'CERRADO' : ''], cols: { 0: { cellWidth: o.AW - 60 }, 1: { cellWidth: 30, halign: 'right' }, 2: { cellWidth: 30, halign: 'right' } },
+        pie: ['Aporte de N mineral = S1 − (E1 + E2 + E3 + E4) (kg N/ha)', v(h.est, 'aporte'), cer ? v(h.cer, 'aporte') : ''] });
+      y = nota(o, `Balance estimado al inicio de la campaña${cer ? ' y cerrado al final con la producción y la dosis de riego reales' : '; el cerrado se completa al final con la producción real'}. La producción estimada se corrige con los datos reales y se tiene en cuenta en los siguientes balances. Un valor negativo de aporte significa que no hace falta N mineral. ${ORDEN}, Registro 6.`, y + 3);
+      firmas(o, y + 4, d.autor);
+    });
+    pieReg(o, `Registro 6 · Balance de N · ${d.cliente} · ${d.campana}`);
+    return doc.output('blob');
+  }
+
+  /* d = { cliente, titular, rea, fincas, intervalo, filas:[{fecha, mm, estacion, riego, abono, normal}], logo, autor } */
+  function registro1(d) {
+    const o = docReg(true), { doc } = o;
+    let y = cabReg(o, 'Registro 1 · Alertas de lluvia fuerte', d.intervalo, d.logo);
+    y = datosReg(o, [['Código REA', d.rea], ['Titular', d.titular], ['Fincas', d.fincas], ['Periodo', d.intervalo]], y, 4);
+    y = nota(o, 'Conforme al punto 11 de las medidas agrícolas de los Programas de Actuación, la corrección del riego y fertilizantes ante una alerta de lluvia fuerte en términos de intensidad, superior a 15 mm/día, ha supuesto los siguientes ajustes:', y, 8);
+    const body = d.filas.map((l) => [fecha(l.fecha), num(l.mm, 1), l.estacion || '–', l.riego || '–', l.abono || '–', l.normal ? fecha(l.normal) : '–']);
+    if (!body.length) body.push(['', 'Sin lluvias de más de 15 mm/día en el periodo', '', '', '', '']);
+    y = tablaReg(o, { y: y + 1, body, head: ['FECHA', 'LLUVIA > 15 MM/D', 'ESTACIÓN METEOROLÓGICA / PROPIA', 'ACTUACIONES REGADÍO', 'ACTUACIONES ABONADO', 'DÍA DE INICIO DE LA NORMALIZACIÓN FERTIRRIEGO'],
+      cols: { 0: { cellWidth: 24 }, 1: { cellWidth: 26, halign: 'right' }, 2: { cellWidth: 42 }, 5: { cellWidth: 40 } } });
+    y = nota(o, `Con aviso rojo por lluvias de AEMET o Protección Civil no se riega ni se abona. ${ORDEN}, Registro 1.`, y + 3);
+    firmas(o, y + 4, d.autor);
+    pieReg(o, `Registro 1 · Alertas de lluvia · ${d.cliente} · ${d.intervalo}`);
+    return doc.output('blob');
+  }
+
+  /* d = { cliente, titular, nif, rea, campana, fincas, logo } */
+  function registro2(d) {
+    const o = docReg(false), { doc, K, PH } = o;
+    let y = cabReg(o, 'Registro 2 · Declaración responsable', `Mantenimiento de la instalación de riego`, d.logo);
+    const p = (txt, yy, s = 9, f = 'n') => { const ls = K.lineas(txt, o.AW, f, s); K.t(ls, M, yy + 3, { s, f }); return yy + ls.length * s * 0.494 + 2.5; };
+    y = p('A los efectos previstos en el artículo 69 de la Ley 39/2015, de 1 de octubre, del Procedimiento Administrativo Común de las Administraciones Públicas, REALIZO Y SUSCRIBO BAJO MI RESPONSABILIDAD LA SIGUIENTE DECLARACIÓN RESPONSABLE:', y + 2);
+    y = p('1. Declaro que los datos consignados en este documento son ciertos, así como que en el emplazamiento donde se desarrolla la actividad agraria:', y + 1);
+    y = p(`En la explotación agraria con nº REA ${d.rea || '……………………………'}, cuyo titular es D./Dña. ${d.titular || '……………………………'} con DNI ${d.nif || '……………………'}${d.fincas ? ` (fincas: ${d.fincas})` : ''}, se lleva a cabo un adecuado mantenimiento, al menos, de los siguientes elementos básicos:`, y + 1, 9, 's');
+    for (const t of ['Se realizan verificaciones de los elementos del cabezal de riego, con la frecuencia adecuada, en función del caudal, antigüedad, uso, etc., para contribuir a una mayor eficiencia de los fertilizantes.',
+      'Se dispone de un esquema de presiones de funcionamiento de la explotación para que el reparto de agua y fertilizantes sea el esperado y uniforme.',
+      'Se realiza el cálculo y la comprobación del coeficiente de uniformidad (C.U.) de la unidad de cultivo y/o explotación agraria, justificando la metodología empleada.']) {
+      const ls = K.lineas(t, o.AW - 8, 'n', 9); K.t('•', M + 2, y + 3, { s: 9 }); K.t(ls, M + 7, y + 3, { s: 9 }); y += ls.length * 4.45 + 2.5;
+    }
+    y = p('2. Que dispongo de los documentos que así lo acreditan y que los pondré a disposición de la Administración en caso de que sean requeridos. Asimismo, autorizo a la Administración a que, en cualquier momento, pueda comprobar electrónicamente o por otros medios, la veracidad de los datos personales y documentos incluidos en esta declaración.', y + 1);
+    y = p('3. La inexactitud, falsedad u omisión, de carácter esencial, de cualquier dato o información que se incorpore a esta declaración responsable, o la no presentación de la documentación que sea en su caso requerida para acreditar el cumplimiento de lo declarado, determinará el incumplimiento de este requisito del Programa de Actuación para Zonas Vulnerables a Nitratos de origen agrario desde el momento en que se tenga constancia de tales hechos, sin perjuicio de las responsabilidades penales, civiles o administrativas a que hubiere lugar.', y + 1);
+    y = p(`En ……………………………, a ……… de ………………………… de ${d.campana}.`, y + 6);
+    doc.setDrawColor(...C.borde); doc.setLineWidth(0.3); doc.line(M, y + 22, M + 80, y + 22);
+    K.t('Fdo.: EL TITULAR DE LA EXPLOTACIÓN', M, y + 26.5, { s: 7.6, c: C.gris });
+    nota(o, `${ORDEN}, Registro 2. Documento para firmar electrónicamente o a mano y conservar a disposición de la Administración.`, PH - 30);
+    pieReg(o, `Registro 2 · Declaración responsable · ${d.cliente}`);
+    return doc.output('blob');
+  }
+
+  /* d = { cliente, titular, rea, intervalo, filas:[{fecha, doc, tipo, transp, matricula, origen, destino, e3, plan}], logo, autor } */
+  function registro5b(d) {
+    const o = docReg(true), { doc } = o;
+    let y = cabReg(o, 'Registro 5-B · Explotaciones con actividad agrícola', d.intervalo, d.logo);
+    y = datosReg(o, [['Código REA', d.rea], ['Titular', d.titular], ['Periodo', d.intervalo]], y, 3);
+    const body = d.filas.map((r) => [fecha(r.fecha), r.doc || '–', r.tipo, r.transp || '–', r.matricula || '–', r.origen || '–', `${r.destino}${r.plan ? ' (' + r.plan + ')' : ''}`, r.e3 != null ? n1(r.e3) : '–']);
+    y = tablaReg(o, { y, body, fs: 7.6, head: ['DÍA DE RECEPCIÓN', 'Nº DOCUMENTO COMERCIAL', 'TIPO Y CANTIDAD DE ESTIÉRCOL', 'TRANSPORTISTA (NOMBRE · DGMA · SANDACH)', 'VEHÍCULO (MATRÍCULA)', 'ORIGEN (GANADERO · REGA · OPERADOR)', 'DESTINO (RECINTO SIGPAC)', 'E3 DEL BN (kg N/ha)'],
+      cols: { 0: { cellWidth: 22 }, 1: { cellWidth: 26 }, 2: { cellWidth: 38 }, 4: { cellWidth: 24 }, 7: { cellWidth: 22, halign: 'right' } } });
+    y = nota(o, `Estiércol en kg (purín en m³). E3: N mineralizado el primer año en el balance de N. Registro no necesario donde sea obligatorio el REMODEGA. ${ORDEN}, Registro 5-B.`, y + 3);
+    firmas(o, y + 4, d.autor);
+    pieReg(o, `Registro 5-B · Estiércol · ${d.cliente} · ${d.intervalo}`);
+    return doc.output('blob');
+  }
+
+  root.PDF = { balance, informe, registroFert, registroRiego, planAnual, pedidos, planRD, registro6, registro1, registro2, registro5b };
 })(typeof window !== 'undefined' ? window : globalThis);
