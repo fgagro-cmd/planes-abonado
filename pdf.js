@@ -34,7 +34,7 @@
         ['Titular', plan.titular || plan.cliente || '-', 'Campaña', String(campKey)],
         ['Finca', plan.finca || '-', 'Cultivo', plan.cultivo || '-'],
         ['Superficie', `${f(plan.superficie, 2)} ha`, 'Nº de árboles', f(plan.arboles, 0)],
-        ['Zona vulnerable', plan.vulnerable ? 'Sí' : 'No', 'Recintos', plan.recintos || '-'],
+        ['Zona vulnerable', CALC.zvTxt(plan), 'Recintos', plan.recintos || '-'],
         ['Análisis de suelo', refAn(s), 'Análisis de agua', refAn(w)],
         ['Análisis de estiércol', (anal.estiercoles || []).length ? anal.estiercoles.map(refAn).join('; ') : 'No aplica', cerrado ? 'Fecha de cierre' : 'Fecha', fecha(new Date().toISOString())]
       ]
@@ -663,7 +663,7 @@
     y = para('Régimen hídrico', d.regimen, y);
     y = para('Unidad de producción y hojas de cultivo', `Superficie total: ${num(d.supT, 2)} ha en ${d.hojas.length} ${d.hojas.length === 1 ? 'hoja' : 'hojas'} de cultivo. Relación completa de recintos SIGPAC en el Anexo I.`, y);
     y = tablaReg(o, { y, head: ['HOJA', 'CULTIVO', 'FINCA', 'SUP. (ha)', 'ÁRBOLES', 'PLANTACIÓN', 'ZONA VULN.', 'RENDIMIENTO ESPERADO'],
-      body: d.hojas.map((h) => [h.corto, h.cultivo || '–', h.finca || '–', num(h.sup, 2), h.arboles ? n0_(h.arboles) : '–', h.anio || '–', h.vulnerable ? 'Sí' : 'No', h.prod ? `${num(h.prod, 1)} t/ha (${n0_(h.prod * 1000)} kg/ha)` : '–']),
+      body: d.hojas.map((h) => [h.corto, h.cultivo || '–', h.finca || '–', num(h.sup, 2), h.arboles ? n0_(h.arboles) : '–', h.anio || '–', h.vulnerable ? (h.zvCorto || 'Sí') : 'No', h.prod ? `${num(h.prod, 1)} t/ha (${n0_(h.prod * 1000)} kg/ha)` : '–']),
       cols: cols([3, 4], { 0: { cellWidth: 16 }, 7: { halign: 'right', cellWidth: 38 } }), fs: 7.8, pie: ['Total', '', '', num(d.supT, 2), '', '', '', ''] }) + 3;
     y = para('Cultivo precedente / rotación', d.rotacion, y);
 

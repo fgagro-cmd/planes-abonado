@@ -46,7 +46,7 @@ function mesesIntervalo(r) {
 const etiquetaMes = (x) => `${CALC.MESES[x.i]} ${x.camp}`;
 const textoIntervalo = (ms) => (ms.length ? (ms.length === 1 ? etiquetaMes(ms[0]) : `${etiquetaMes(ms[0])} – ${etiquetaMes(ms[ms.length - 1])}`) : '');
 const cabPlan = (p, camps) => [['Titular', p.titular || p.cliente], ['Unidad de producción', p.nombre], ['Finca', p.finca], ['Recintos SIGPAC', p.recintos || '–'], ['Superficie', `${fmt(p.superficie, 2)} ha`],
-  ['Cultivo', p.cultivo || p.tipoCultivo], ['Nº de árboles', fmt(p.arboles, 0)], ['Zona vulnerable', p.vulnerable ? 'Sí' : 'No'], ['Sistema de riego', 'Localizado (goteo)'], ['Campaña', camps]];
+  ['Cultivo', p.cultivo || p.tipoCultivo], ['Nº de árboles', fmt(p.arboles, 0)], ['Zona vulnerable', CALC.zvTxt(p)], ['Sistema de riego', 'Localizado (goteo)'], ['Campaña', camps]];
 
 function datosRegFert(p, meses) {
   const ix = ixProd(), sup = +p.superficie || 0, out = [];
@@ -389,7 +389,7 @@ function datosHojaRD(p, campKey, n) {
   const nombreHoja = `Hoja ${n}: ${p.cultivo || p.tipoCultivo || 'cultivo'}${p.finca ? ' · ' + p.finca : ''}`;
   return {
     n, nombre: nombreHoja, corto: `Hoja ${n}`, plan: p.nombre, finca: p.finca || '', cultivo: p.cultivo || p.tipoCultivo || '', tipoCultivo: p.tipoCultivo || '', sup, arboles: p.arboles, anio: p.anioPlantacion,
-    vulnerable: !!p.vulnerable, prod: b.prod, coef: b.coef,
+    vulnerable: !!p.vulnerable, zvCorto: CALC.tipoZV(p) ? CALC.TABLAS.zv[CALC.tipoZV(p)].corto : '', prod: b.prod, coef: b.coef,
     suelo: { origen: s ? (esCarto(s) ? `Cartografía de suelos${s.ref ? ' (' + s.ref + ')' : ''}` : `Analítica ${fechaEs(s.fecha)}${s.ref ? ' · ' + s.ref : ''}`) : 'Sin datos', carto: esCarto(s), mo: sv.mo, ph: sv.ph, ce: sv.ce, ntotal: sv.ntotal, no3: sv.no3, p2o5: sv.p != null ? sv.p * P_A_P2O5 : null, k2o: sv.k != null ? ((s.u || {}).k === 'meq/100 g' ? sv.k * 391 : sv.k) * K_A_K2O : null, caliza: sv.caliza, textura: sv.textura || p.textura || '' },
     agua: { nombre: w ? (w.nombre || 'Analítica de agua') + (w.fecha ? ' · ' + fechaEs(w.fecha) : '') : 'Sin analítica de agua', m3: b.dosisRiego, riegos: CALC.riego(p, camp, cfg()).filas.reduce((t, f) => t + (f.n || 0), 0), aporte: nc.agua.slice(0, 5) },
     balance: { S1: b.S1, E1: b.E1, E2: b.E2, E3: b.E3, E4: b.E4, aporte: b.aporte },
@@ -402,7 +402,7 @@ function datosHojaRD(p, campKey, n) {
 function textoVulnerable(planes) {
   const vs = planes.filter((p) => p.vulnerable); if (!vs.length) return '';
   const ex = [...new Set(vs.map((p) => CALC.TABLAS.exclusion[p.grupo]).filter(Boolean).map((e) => e.txt))];
-  return ` En ${vs.length === planes.length ? 'la unidad de producción, situada' : 'las hojas situadas'} en zona vulnerable se aplica además el programa de actuación de la Región de Murcia (Orden de 30 de noviembre de 2026, BORM nº 279, anexo I): no se aportará nitrógeno, tampoco con estiércol, en los periodos de exclusión de su tabla 1${ex.length ? ' (' + ex.join('; ') + ')' : ''}; la fertirrigación se fraccionará según los estados fenológicos y el abonado de fondo no superará el 25 % del nitrógeno total; los riegos por goteo no superarán 5 horas seguidas; no se regará ni se abonará con aviso rojo por lluvias de AEMET o Protección Civil, y ante previsión de lluvia fuerte se ajustarán riego y abonado anotándolo en el cuaderno; el nitrógeno de origen orgánico no superará 170 kg N/ha y año; en plantones de leñosos el nitrógeno mineral será menor de 50 kg N/ha y año; se dejarán 5 m sin abonar junto al dominio público hidráulico y 100 m alrededor de pozos, fuentes y aljibes para consumo humano; se hará el balance de nitrógeno al inicio (estimado) y al final (cerrado) de cada cultivo, y las analíticas de suelo y agua con la frecuencia y parámetros del punto 3 de las medidas agrícolas.`;
+  return ` En ${vs.length === planes.length ? 'la unidad de producción, situada' : 'las hojas situadas'} en zona vulnerable se aplica además el programa de actuación de la Región de Murcia (Orden de 30 de noviembre de 2026, BORM nº 279, anexo I): no se aportará nitrógeno, tampoco con estiércol, en los periodos de exclusión de su tabla 1${ex.length ? ' (' + ex.join('; ') + ')' : ''}; la fertirrigación se fraccionará según los estados fenológicos y el abonado de fondo no superará el 25 % del nitrógeno total; los riegos por goteo no superarán 5 horas seguidas; no se regará ni se abonará con aviso rojo por lluvias de AEMET o Protección Civil, y ante previsión de lluvia fuerte se ajustarán riego y abonado anotándolo en el cuaderno; el nitrógeno de origen orgánico no superará 170 kg N/ha y año; en plantones de leñosos el nitrógeno mineral será menor de 50 kg N/ha y año; se dejarán 5 m sin abonar junto al dominio público hidráulico y 100 m alrededor de pozos, fuentes y aljibes para consumo humano; se hará el balance de nitrógeno al inicio (estimado) y al final (cerrado) de cada cultivo; ${[...new Set(vs.map((p) => CALC.tipoZV(p)))].map((z) => (vs.some((p) => CALC.tipoZV(p) !== z) ? 'en ' + CALC.TABLAS.zv[z].corto + ', ' : '') + CALC.TABLAS.zv[z].txtAnal).join('; ')}, con el número de analíticas que corresponde a la superficie en zona vulnerable e identificadas con su recinto SIGPAC o coordenadas UTM.`;
 }
 function faltasRD(cliente, planes, campKey) {
   const t = db.titulares[cliente] || {}, c = db.config.rd || {}, f = [];

@@ -57,6 +57,23 @@
     },
     horasMaxRiego: 5, // riegos ininterrumpidos de más de 5 h prohibidos en zona vulnerable
     sueloObligatorio: [['ph', 'pH'], ['ce', 'CE'], ['textura', 'textura'], ['mo', 'materia orgánica'], ['ntotal', 'N total'], ['no3', 'nitratos'], ['p', 'fósforo']],
+    // Tipo de zona vulnerable (Orden 30/11/2026, anexo I, punto 3): previa = declarada antes de la Orden de 23/12/2019; nueva = declarada por ella (Mula…)
+    zv: {
+      previa: { nombre: 'ZV previa (antes de 2019)', corto: 'ZV previa', suelo: 1, agua: 2,
+        sueloObl: [['ph', 'pH'], ['ce', 'CE'], ['textura', 'textura'], ['mo', 'materia orgánica'], ['ntotal', 'N total'], ['cot', 'carbono total'], ['no3', 'nitratos'], ['p', 'P Olsen'], ['k', 'K'], ['ca', 'Ca'], ['mg', 'Mg'], ['na', 'Na'], ['cl', 'cloruros'], ['so4', 'sulfatos']],
+        sueloExtra: 'humedad, amonio y metales pesados',
+        aguaObl: [['ph', 'pH'], ['ce', 'CE'], ['no3', 'nitratos'], ['p', 'fósforo'], ['ca', 'Ca'], ['mg', 'Mg'], ['cl', 'cloruros'], ['na', 'Na'], ['so4', 'sulfatos'], ['b', 'boro']],
+        txtAnal: 'analítica de suelo anual (humedad, pH, CE, textura, aniones y cationes solubles, materia orgánica, N total, cationes de cambio, P Olsen, carbono total, C/N y metales pesados) y de agua al menos cada dos años (pH, CE, N, P2O5, Ca, Mg, Cl, Na, SO4 y B; vale la de la comunidad de regantes si no se mezcla)' },
+      nueva: { nombre: 'ZV nueva (Orden 23/12/2019: Mula, Bajo Quípar y Bullas…)', corto: 'ZV nueva', suelo: 5, agua: null,
+        sueloObl: [['ph', 'pH'], ['mo', 'materia orgánica'], ['ntotal', 'N total'], ['p', 'fósforo'], ['k', 'potasio']],
+        sueloExtra: '', aguaObl: [],
+        txtAnal: 'analítica de suelo al menos cada 5 años en regadío según el RD 1051/2022 (pH, materia orgánica, N total, fósforo y potasio asimilables; se admiten datos de mapas o registros) y de agua voluntaria' }
+    },
+    // Analíticas de suelo exigidas según la superficie de la explotación en ZV (regadío)
+    nAnaliticas: (ha) => (ha <= 10 ? 1 : ha <= 20 ? 2 : ha <= 50 ? 3 : 4 + Math.floor((ha - 50) / 50)),
+    // Anexo V, tabla 4 (Orden 12/07/2023): UTA/ha en riego localizado. No cuentan las plantaciones de menos de 3 años
+    uta: [['limonero', 0.4], ['pomelo', 0.3], ['naranjo', 0.3], ['mandarino', 0.32], ['albaricoque', 0.55], ['melocoton', 0.6], ['nectarina', 0.6], ['olivo', 0.17], ['almendro', 0.1]],
+    utaMin: 0.3,
     extraccion: [ // Tabla 5. Coeficiente de extracción (kg N/t)
       { cultivo: 'Albaricoque', r: [3.5, 5] }, { cultivo: 'Ciruelo', r: [3.5, 5] }, { cultivo: 'Melocotonero', r: [3, 4.5] },
       { cultivo: 'Nectarino', r: [3, 4.5] }, { cultivo: 'Paraguayo', r: [3.5, 5] }, { cultivo: 'Cerezo', r: [8, 9.2] },
@@ -325,10 +342,26 @@
     if (isNaN(d)) return null;
     return (hoy - d) / (365.25 * 24 * 3600 * 1000);
   }
-  /* Años máximos de una analítica en zona vulnerable: suelo 1 año y agua 2 (ZV previas, Orden 30/11/2026). Pendiente: ZV nuevas (Mula) según RD 1051 */
+  /* Tipo de zona vulnerable del plan: '' (no), 'nueva' o 'previa'. Los planes antiguos con la casilla marcada cuentan como «nueva» (Mula). */
+  const tipoZV = (plan) => (plan && (plan.zv === 'nueva' || plan.zv === 'previa') ? plan.zv : plan && plan.vulnerable ? 'nueva' : '');
+  const zvTxt = (plan, T = TABLAS) => { const z = tipoZV(plan); return z ? 'Sí · ' + T.zv[z].corto : 'No'; };
+  /* Años obligatorios de una analítica según el tipo de ZV (null = sin obligación) */
+  function antiguedadLegal(plan, tipo, T = TABLAS) { const z = tipoZV(plan); return z && T.zv[z] ? (T.zv[z][tipo] ?? null) : null; }
+  /* Años máximos de una analítica: el criterio de Ajustes, sin pasar del obligatorio en zona vulnerable */
   function maxAntiguedad(plan, tipo, T = TABLAS) {
     const max = +((T.antiguedad && T.antiguedad[tipo]) || (tipo === 'suelo' ? 4 : tipo === 'agua' ? 2 : 1));
-    return plan && plan.vulnerable && tipo === 'suelo' ? Math.min(max, 1) : plan && plan.vulnerable && tipo === 'agua' ? Math.min(max, 2) : max;
+    const leg = antiguedadLegal(plan, tipo, T);
+    return leg != null ? Math.min(max, leg) : max;
+  }
+  /* UTA del cliente (solo los planes que lleva la app), para la exención de < 0,3 UTA */
+  function utaPlanes(planes, campKey, T = TABLAS) {
+    let tot = 0;
+    for (const p of planes) {
+      const ed = edad(p, campKey); if (ed != null && ed < 3) continue;
+      const t = norm(p.tipoCultivo || p.cultivo), f = (T.uta || []).find(([k]) => t.includes(k));
+      if (f) tot += n0(p.superficie) * f[1];
+    }
+    return tot;
   }
   function avisos(plan, campKey, db, cfg = {}, hoy = new Date()) {
     const T = cfg.tablas || TABLAS;
@@ -337,17 +370,37 @@
     const an = (id) => db.analiticas.find((a) => a.id === id) || null;
     const s = an(plan.analSuelo), w = an(plan.analAgua);
     const add = (nivel, txt, donde) => out.push({ nivel, txt, donde });
+    const zv = tipoZV(plan);
     for (const [a, tipo, nombre] of [[s, 'suelo', 'suelo'], [w, 'agua', 'agua de riego']]) {
       if (!a) { add('alto', `Sin analítica de ${nombre}`, 'analiticas'); continue; }
       if (a.plantilla) { add('alto', `Analítica de ${nombre} de plantilla (no es de esta finca)`, 'analiticas'); continue; }
       if (a.origen === 'cartografia') { add('bajo', `Suelo de cartografía (IMIDA): conviene una analítica de la finca`, 'analiticas'); continue; }
-      const e = edadAnios(a.fecha, hoy);
-      const max = maxAntiguedad(plan, tipo, T);
-      if (e != null && e > max) add('medio', `Analítica de ${nombre} de hace ${String(Math.round(e * 10) / 10).replace('.', ',')} años (máx. ${max}${plan.vulnerable && tipo === 'suelo' ? ': en zona vulnerable, una al inicio de cada campaña' : ''})`, 'analiticas');
-      if (tipo === 'suelo' && plan.vulnerable) { const f = T.sueloObligatorio.filter(([k]) => (a.v || {})[k] == null || (a.v || {})[k] === '').map(([, t]) => t); if (f.length) add('bajo', `A la analítica de suelo le falta, para zona vulnerable: ${f.join(', ')}`, 'analiticas'); }
+      const e = edadAnios(a.fecha, hoy), eTxt = e != null ? String(Math.round(e * 10) / 10).replace('.', ',') : '';
+      const max = maxAntiguedad(plan, tipo, T), leg = antiguedadLegal(plan, tipo, T), zvP = zv ? T.zv[zv] : null;
+      if (e != null && leg != null && e > leg) add('alto', `Analítica de ${nombre} de hace ${eTxt} años: en ${zvP.corto} es obligatoria ${leg === 1 ? 'cada año' : 'cada ' + leg + ' años'}`, 'analiticas');
+      else if (e != null && e > max) add('medio', `Analítica de ${nombre} de hace ${eTxt} años (máx. ${max})`, 'analiticas');
+      if (zvP) {
+        const obl = tipo === 'suelo' ? zvP.sueloObl : zvP.aguaObl;
+        const f = (obl || []).filter(([k]) => { const x = (a.v || {})[k] ?? (k === 'mo' ? (a.v || {}).moTotal : k === 'cot' ? (a.v || {}).moTotal : null); return x == null || x === ''; }).map(([, t]) => t);
+        if (f.length) add('bajo', `A la analítica de ${nombre} le falta, para ${zvP.corto}: ${f.join(', ')}${tipo === 'suelo' && zvP.sueloExtra ? ' (y comprueba en el boletín: ' + zvP.sueloExtra + ')' : ''}`, 'analiticas');
+        if (tipo === 'suelo' && !String(a.sigpac || '').trim()) add('bajo', `Analítica de ${nombre}: falta el recinto SIGPAC o las coordenadas UTM de la muestra (obligatorio en zona vulnerable)`, 'analiticas');
+      }
       const nueva = db.analiticas.find((x) => x.tipo === tipo && x.id !== a.id && !x.plantilla && x.origen !== 'cartografia' && x.fecha && a.fecha && x.fecha > a.fecha &&
         db.planes.some((p) => (tipo === 'suelo' ? p.analSuelo : p.analAgua) === x.id && p.id !== plan.id && p.carpeta && p.carpeta === plan.carpeta));
       if (nueva) add('medio', `Hay una analítica de ${nombre} más nueva en esta finca (${nueva.fecha})`, 'analiticas');
+    }
+    if (zv && plan.cliente) {
+      const activo = cfg.activo || (() => true);
+      const delCli = (db.planes || []).filter((x) => x.cliente === plan.cliente && activo(x));
+      const enZV = delCli.filter((x) => tipoZV(x));
+      const ha = enZV.reduce((t, x) => t + n0(x.superficie), 0);
+      if (ha > 0) {
+        const req = T.nAnaliticas(ha);
+        const validas = new Set(enZV.map((x) => an(x.analSuelo)).filter((a) => a && !a.plantilla && a.origen !== 'cartografia' && !((e) => e != null && antiguedadLegal(plan, 'suelo', T) != null && e > antiguedadLegal(plan, 'suelo', T))(edadAnios(a.fecha, hoy))).map((a) => a.id));
+        if (validas.size < req) add('medio', `${plan.cliente}: ${String(r2(ha, 2)).replace('.', ',')} ha en zona vulnerable piden ${req} analítica${req > 1 ? 's' : ''} de suelo de laboratorio y hay ${validas.size} en vigor`, 'analiticas');
+      }
+      const uta = utaPlanes(delCli, campKey, T);
+      if (uta > 0 && uta < (T.utaMin || 0.3)) add('bajo', `${plan.cliente}: ${String(r2(uta, 2)).replace('.', ',')} UTA con las fincas que llevas (< 0,3): podría estar exento del programa de actuación; compruébalo con toda su explotación`, 'finca');
     }
     if (!camp) { add('alto', `Sin datos de la campaña ${campKey}`, 'finca'); return out; }
     const anal = { suelo: s, agua: w, estiercoles: Object.fromEntries(db.analiticas.filter((a) => a.tipo === 'estiercol').map((a) => [a.id, a])) };
@@ -384,6 +437,6 @@
     return out;
   }
 
-  const api = { maxAntiguedad, CLASES_TEXTURA, claseTextura, relCN, MESES, GRUPOS, TEXTURAS, CULTIVOS, NUTRIENTES, aportesAgua, edad, sumaReparto, necesidades, TABLAS, ETO_MULA, KC, DIAS, num, n0, medio, r2, norm, texturaTabla, texturaRiego, fA, fB, nHumus, suelo, agua, riego, balanceN, aportesEstiercol, avisos, edadAnios };
+  const api = { maxAntiguedad, antiguedadLegal, tipoZV, zvTxt, utaPlanes, CLASES_TEXTURA, claseTextura, relCN, MESES, GRUPOS, TEXTURAS, CULTIVOS, NUTRIENTES, aportesAgua, edad, sumaReparto, necesidades, TABLAS, ETO_MULA, KC, DIAS, num, n0, medio, r2, norm, texturaTabla, texturaRiego, fA, fB, nHumus, suelo, agua, riego, balanceN, aportesEstiercol, avisos, edadAnios };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CALC = api;
 })(typeof window !== 'undefined' ? window : globalThis);

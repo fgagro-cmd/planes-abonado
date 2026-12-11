@@ -116,6 +116,7 @@
       arboles: num(celda(a, 'E8')),
       recintos: txt(celda(a, 'C5')).replace(/^Esta unidad de producción incluye los siguientes recintos:\s*/i, '').replace(/\.\s*$/, '').trim(),
       vulnerable: C.norm(celda(a, 'E9')) === 'vulnerable',
+      zv: C.norm(celda(a, 'E9')) === 'vulnerable' ? 'nueva' : '',
       campoCartagena: false,
       marco: { filas: num(celda(r, 'D8')), arboles: num(celda(r, 'E8')) },
       copa: num(celda(r, 'D9')),
@@ -177,6 +178,7 @@
       if (i >= 0) {
         const viejo = db.planes[i];
         p.mxCli = viejo.mxCli; p.mxFin = viejo.mxFin; p.tipoCultivo = viejo.tipoCultivo; p.lineas = viejo.lineas; p.campoCartagena = viejo.campoCartagena;
+        if (p.vulnerable && viejo.zv) p.zv = viejo.zv;
         p.campanas = { ...viejo.campanas, ...p.campanas };
         db.planes[i] = p; res.sustituidos++;
       } else { db.planes.push(p); res.nuevos++; }

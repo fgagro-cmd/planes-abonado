@@ -2,7 +2,7 @@
 /* Planes de abonado · FG Agro — app de escritorio (Edge o Chrome en Windows).
    Fase 1: planes (fincas), analíticas compartidas, riego y balance de N con PDF estimado y cerrado.
    Los datos viven en OneDrive (carpeta «_App planes de abonado»), no en el código. */
-const APP_VERSION = '1.10.0';
+const APP_VERSION = '1.11.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -55,11 +55,13 @@ function migrar(d) {
   d.config.guia = { ...v.config.guia, ...g, plena: { ...v.config.guia.plena, ...(g.plena || {}) } };
   d.textos = d.textos || {}; d.titulares = d.titulares || {}; d.programas = d.programas || [];
   d.planes = d.planes || []; d.analiticas = d.analiticas || []; d.repartos = d.repartos || []; d.productos = d.productos || [];
+  // 1.11.0: tipo de zona vulnerable. Los planes con la casilla marcada pasan a «ZV nueva» (Mula); p.vulnerable sigue igual
+  for (const p of d.planes) { if (p.zv !== 'nueva' && p.zv !== 'previa' && p.zv !== '') p.zv = p.vulnerable ? 'nueva' : ''; p.vulnerable = !!p.zv; }
   return d;
 }
 let ixCache = { ref: null, ix: null };
 function ixProd() { if (!db) return FERT.indice([]); if (ixCache.ref !== db.productos || ixCache.n !== db.productos.length) ixCache = { ref: db.productos, n: db.productos.length, ix: FERT.indice(db.productos) }; return ixCache.ix; }
-const cfg = () => ({ ufDe: (p, c) => FERT.ufCampana(p, c, ixProd()), guia: guiaDe, eto: db.config.eto, kc: db.config.kc, tablas: { ...CALC.TABLAS, antiguedad: db.config.antiguedad, limiteNOrganico: +db.config.limiteNOrganico || 170, plantonHasta: (db.config.guia || {}).plantonHasta } });
+const cfg = () => ({ ufDe: (p, c) => FERT.ufCampana(p, c, ixProd()), guia: guiaDe, eto: db.config.eto, kc: db.config.kc, tablas: { ...CALC.TABLAS, antiguedad: db.config.antiguedad, limiteNOrganico: +db.config.limiteNOrganico || 170, plantonHasta: (db.config.guia || {}).plantonHasta }, activo: (p) => !planDeBaja(p) && activoEnCamp(p, ui.camp) });
 /* Necesidades de la guía MAPA para la campaña camp de un plan (guia.js) */
 function guiaDe(p, camp) {
   const key = Object.keys(p.campanas || {}).find((k) => p.campanas[k] === camp) || ui.camp;
@@ -492,7 +494,7 @@ function renderDetalle(el) {
   const tabs = [['finca', 'Finca'], ['analiticas', 'Analíticas'], ['riego', 'Riego'], ['balance', 'Balance N'], ['necesidades', 'Necesidades y reparto'], ['fert', 'Fertirrigación']];
   el.innerHTML = `<div class="card ${ui.tab === 'fert' ? 'card-fert' : ''}"><div class="cab"><button class="btn peq solo-compacto" id="dLista" title="Volver a la lista de planes">‹ Planes</button><div class="t"><h2>${esc(p.nombre)}</h2>
       <div class="muted">${esc(p.cliente)} › ${esc(p.finca)} · ${esc(p.cultivo)} · ${fmt(p.superficie, 2)} ha · ${fmt(p.arboles, 0)} árboles</div>
-      ${hermHtml}<div class="row" style="margin-top:6px">${p.vulnerable ? '<span class="chip amb">Zona vulnerable</span>' : '<span class="chip">No vulnerable</span>'}<span class="chip">${esc(p.grupo)}</span>${p.tipoCultivo ? `<span class="chip v">${esc(p.tipoCultivo)}</span>` : '<span class="chip amb">Sin tipo de cultivo</span>'}${p.mxFin ? `<span class="chip v" title="Enlazado con el maestro de fincas">${esc(p.mxFin)}</span>` : ''}</div></div></div>
+      ${hermHtml}<div class="row" style="margin-top:6px">${p.vulnerable ? `<span class="chip amb">${CALC.TABLAS.zv[CALC.tipoZV(p)].corto}</span>` : '<span class="chip">No vulnerable</span>'}<span class="chip">${esc(p.grupo)}</span>${p.tipoCultivo ? `<span class="chip v">${esc(p.tipoCultivo)}</span>` : '<span class="chip amb">Sin tipo de cultivo</span>'}${p.mxFin ? `<span class="chip v" title="Enlazado con el maestro de fincas">${esc(p.mxFin)}</span>` : ''}</div></div></div>
     ${bajaDesde(p) ? `<div class="aviso bajo" style="margin-top:12px;align-items:center"><span><b>De baja desde ${esc(textoBaja(p))}</b>${p.baja.motivo ? ' · ' + esc(p.baja.motivo) : ''}. Desde ese mes no sale en informes, pedidos ni avisos; lo anterior se conserva.</span><span class="spacer"></span><button class="btn peq" id="dAlta">Volver a activar</button></div>` : ''}
     ${camp ? kp : `<div class="aviso alto" style="margin-top:12px"><span>Este plan no tiene datos de la campaña <b>${esc(ui.camp)}</b>.</span><span class="spacer"></span>${Object.keys(p.campanas || {}).length ? `<button class="btn peq" id="dCrear">Crearla copiando de ${esc(Object.keys(p.campanas).sort().slice(-1)[0])}</button>` : `<button class="btn peq" id="dCrear">Crearla vacía</button>`}</div>`}
     ${av.length ? `<details style="margin-top:12px" ${av.some((a) => a.nivel === 'alto') && !compacto() ? 'open' : ''}><summary class="small muted" style="cursor:pointer">Ver avisos (${av.length})</summary><div style="margin-top:8px">${av.map((a) => `<div class="aviso ${a.nivel}"><span class="dot ${a.nivel}" style="margin-top:6px"></span><span>${esc(a.txt)}</span></div>`).join('')}</div></details>` : ''}
@@ -563,6 +565,7 @@ function enlazarCampos(el, p, onCambio) {
       commit(() => {
         if (ruta.startsWith('c.')) { const c = campDe(p); if (c) setRuta(c, ruta.slice(2), val); }
         else setRuta(p, ruta.replace(/^p\./, ''), val);
+        if (ruta === 'p.zv') p.vulnerable = !!val;
         if (onCambio) onCambio(ruta, val);
       }, { render: false });
       renderDetalleSoloCuerpo();
@@ -612,7 +615,7 @@ function tabFinca(el, p) {
       ${campo('Año de plantación', 'p.anioPlantacion', p.anioPlantacion, { ph: 'p. ej. 2016', auto: CALC.edad(p, ui.camp) != null ? `${CALC.edad(p, ui.camp)} años en ${esc(ui.camp)}` : 'Para calcular la edad de cada campaña' })}
       ${campo('Superficie (ha)', 'p.superficie', p.superficie)}
       ${campo('Nº de árboles', 'p.arboles', p.arboles, { auto: p.superficie && p.arboles ? fmt(p.arboles / p.superficie, 0) + ' árboles/ha reales' : '' })}
-      <label class="fld"><span>Zona vulnerable</span><span class="chk"><input type="checkbox" data-k="p.vulnerable" ${p.vulnerable ? 'checked' : ''}> Sí, en zona vulnerable</span></label>
+      <label class="fld"><span>Zona vulnerable a nitratos</span><select data-k="p.zv"><option value="" ${!CALC.tipoZV(p) ? 'selected' : ''}>No</option>${['nueva', 'previa'].map((z) => `<option value="${z}" ${CALC.tipoZV(p) === z ? 'selected' : ''}>${CALC.TABLAS.zv[z].nombre}</option>`).join('')}</select><span class="auto">Compruébalo en el visor de la CARM (anexo III). Zonas ampliadas en 2019: confírmalo en la OCA.</span></label>
     </div>
     <h3 style="margin-top:18px">Riego y marco</h3>
     <div class="grid4">
@@ -778,6 +781,7 @@ function editarAnalitica(a, paraPlan = null) {
       ${a.tipo === 'suelo' ? `<label class="fld"><span>Origen de los datos</span><select data-am="origen"><option value="" ${a.origen !== 'cartografia' ? 'selected' : ''}>Analítica de laboratorio</option><option value="cartografia" ${a.origen === 'cartografia' ? 'selected' : ''}>Cartografía de suelos (IMIDA)</option></select></label>` : ''}
       <label class="fld" style="grid-column:span ${a.tipo === 'suelo' ? 1 : 2}"><span>Laboratorio</span><input data-am="lab" value="${esc(a.lab || '')}"></label>
       <label class="fld" style="grid-column:span 2"><span>Notas</span><input data-am="notas" value="${esc(a.notas || '')}"></label>
+      ${a.tipo !== 'estiercol' ? `<label class="fld" style="grid-column:span 2"><span>Recinto SIGPAC o UTM de la muestra</span><input data-am="sigpac" value="${esc(a.sigpac || '')}" placeholder="p. ej. 30:29:0:0:12:45:1 o X 630500 Y 4210300"></label>` : ''}
     </div><div style="margin-top:12px">${campos}</div>
     ${a.tipo !== 'estiercol' ? `<label class="chk" style="margin-top:12px"><input type="checkbox" data-am="plantilla" ${a.plantilla ? 'checked' : ''}> Es de plantilla (no es real de ninguna finca)</label>` : ''}
     ${enlaces}`,
