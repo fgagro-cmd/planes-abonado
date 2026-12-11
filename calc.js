@@ -10,43 +10,45 @@
   // Tipos de cultivo de los planes (se irán añadiendo más). grupo = columna del Kc y de las tablas.
   const CULTIVOS = [
     { nombre: 'Limonero Fino', grupo: 'CITRICOS', extraccion: 'Limonero' }, { nombre: 'Limonero Verna', grupo: 'CITRICOS', extraccion: 'Limonero' },
-    { nombre: 'Pomelo', grupo: 'CITRICOS', extraccion: 'Naranjo' }, { nombre: 'Naranjo temprano', grupo: 'CITRICOS', extraccion: 'Naranjo' },
+    { nombre: 'Pomelo', grupo: 'CITRICOS', extraccion: 'Pomelo' }, { nombre: 'Naranjo temprano', grupo: 'CITRICOS', extraccion: 'Naranjo' },
     { nombre: 'Naranjo media estación', grupo: 'CITRICOS', extraccion: 'Naranjo' }, { nombre: 'Naranjo tardío', grupo: 'CITRICOS', extraccion: 'Naranjo' },
     { nombre: 'Mandarino', grupo: 'CITRICOS', extraccion: 'Mandarino' }, { nombre: 'Albaricoque temprano', grupo: 'FRUTALES', extraccion: 'Albaricoque' },
     { nombre: 'Albaricoque media estación', grupo: 'FRUTALES', extraccion: 'Albaricoque' }, { nombre: 'Melocotón', grupo: 'FRUTALES', extraccion: 'Melocotonero' },
-    { nombre: 'Nectarina', grupo: 'FRUTALES', extraccion: 'Melocotonero' }, { nombre: 'Olivo', grupo: 'OLIVOS', extraccion: 'Olivar' },
+    { nombre: 'Nectarina', grupo: 'FRUTALES', extraccion: 'Nectarino' }, { nombre: 'Olivo', grupo: 'OLIVOS', extraccion: 'Olivar' },
     { nombre: 'Almendro', grupo: 'ALMENDRO', extraccion: 'Almendro (en cáscara)' }
   ];
 
   /* Tablas por defecto (pestaña 1 del Excel y Bibliografía). Rangos como [mín, máx]: se usa el valor medio. */
   const TABLAS = {
-    fA: [ // Tabla 1. Factor de agotamiento de nitratos (%) según NO3 del suelo (mg/kg)
-      { hasta: 40, r: [10, 15] },
-      { hasta: Infinity, r: [15, 20] }
+    // Orden de 30/11/2026 (BORM nº 279, 2/12/2026), programa de actuación de zonas vulnerables, anexo I
+    fA: [ // Tabla 2. Factor de agotamiento de nitratos (%) según NO3 del suelo (mg/kg)
+      { hasta: 40, r: [20, 20], txt: 'NO3 < 40 mg/kg' },
+      { hasta: 100, r: [25, 25], txt: 'NO3 40-100 mg/kg' },
+      { hasta: Infinity, r: [40, 40], txt: 'NO3 > 100 mg/kg (> 40 %; se toma 40 %)' }
     ],
-    fACartagena: 40, // NO3 > 100 mg/kg en el Campo de Cartagena
-    fB: { // Tabla 2. Minoración por suelo humectado
-      lenosos: { menos5: { 1: [0.2, 0.25], 2: [0.4, 0.5] }, mas5: { 1: [0.12, 0.17], 2: [0.24, 0.34] } },
+    fB: { // Tabla 3. Minoración por suelo humectado (separación entre filas ≤ 5 m o > 5 m)
+      lenosos: { menos5: { 1: [0.2, 0.25], 2: [0.4, 0.5] }, mas5: { 1: [0.15, 0.2], 2: [0.3, 0.4] } },
       resto: 1
     },
-    mo: { // Tabla 3. N anual del humus (kg N/ha) según MO (%) y textura
+    mo: { // Tabla 6. N anual del humus (kg N/ha) según MO (%) y textura; mas3 = fila «> 3,0 %»
       puntos: [0.5, 1, 1.5, 2, 2.5, 3],
-      Arenoso: [[10, 15], [20, 30], [30, 45], [45, 60], [55, 80], [75, 90]],
+      Arenoso: [[10, 15], [20, 30], [30, 45], [40, 60], [55, 80], [75, 90]],
       Franco: [[7, 12], [15, 25], [22, 37], [30, 50], [37, 62], [60, 70]],
-      Arcilloso: [[5, 10], [10, 20], [15, 30], [20, 40], [25, 50], [30, 60]]
+      Arcilloso: [[5, 10], [10, 20], [15, 30], [20, 40], [25, 50], [30, 60]],
+      mas3: { Arenoso: [85, 100], Franco: [65, 80], Arcilloso: [45, 70] }
     },
     estiercol: [ // Tabla 4. Riqueza de N (% s.m.s.) y % de N orgánico mineralizado años 1-3
       { tipo: 'Estiércol bovino', n: [1, 2], min: [50, 30, 20] },
       { tipo: 'Estiércol de oveja y cabra', n: [2, 2.5], min: [45, 25, 30] },
       { tipo: 'Estiércol porcino', n: [1.5, 2], min: [65, 20, 15] },
-      { tipo: 'Purines de porcino', n: [0.42, 0.42], min: [75, 15, 10], humedo: true },
+      { tipo: 'Purines de porcino', n: [0.4, 0.4], min: [75, 15, 10], humedo: true },
       { tipo: 'Gallinaza', n: [2, 5], min: [70, 15, 15] },
       { tipo: 'Estiércol conejo', n: [1.5, 2], min: [60, 30, 10] },
-      { tipo: 'Lodos depuradora', n: [2, 7], min: [35, 35, 30] },
+      { tipo: 'Lodos depuradora', n: [2, 7], min: [35, 35, 30], lodo: true }, // ya no está en la tabla 4 de 2026; en ZV solo lodos tratados
       { tipo: 'Compost sólidos urbanos', n: [1, 1.8], min: [40, 30, 30] }
     ],
     msDefecto: 60, // % de materia seca si no hay dato
-    // Orden de 16/06/2016 (programa de actuación de zonas vulnerables de la Región de Murcia), tabla 1: meses (0 = enero) sin abonado nitrogenado
+    // Orden de 30/11/2026, anexo I, tabla 1: meses (0 = enero) sin abonado nitrogenado
     exclusion: {
       CITRICOS: { meses: [10, 11, 0], txt: 'cítricos, de noviembre a enero, salvo variedades sin recolectar con prescripción técnica' },
       ALMENDRO: { meses: [10, 11, 0], txt: 'almendro, de noviembre a enero' },
@@ -57,13 +59,16 @@
     sueloObligatorio: [['ph', 'pH'], ['ce', 'CE'], ['textura', 'textura'], ['mo', 'materia orgánica'], ['ntotal', 'N total'], ['no3', 'nitratos'], ['p', 'fósforo']],
     extraccion: [ // Tabla 5. Coeficiente de extracción (kg N/t)
       { cultivo: 'Albaricoque', r: [3.5, 5] }, { cultivo: 'Ciruelo', r: [3.5, 5] }, { cultivo: 'Melocotonero', r: [3, 4.5] },
-      { cultivo: 'Frutal de pepita', r: [3, 4] }, { cultivo: 'Almendro (en cáscara)', r: [35, 45] }, { cultivo: 'Limonero', r: [4.8, 6] },
-      { cultivo: 'Naranjo', r: [4.8, 7] }, { cultivo: 'Mandarino', r: [4.8, 7.5] }, { cultivo: 'Vid vinificación', r: [7, 8.5] },
-      { cultivo: 'Vid mesa', r: [2, 3.5] }, { cultivo: 'Olivar', r: [11, 20] }
+      { cultivo: 'Nectarino', r: [3, 4.5] }, { cultivo: 'Paraguayo', r: [3.5, 5] }, { cultivo: 'Cerezo', r: [8, 9.2] },
+      { cultivo: 'Peral', r: [3.8, 4.5] }, { cultivo: 'Granado', r: [4.8, 5.5] }, { cultivo: 'Almendro (en cáscara)', r: [35, 45] },
+      { cultivo: 'Limonero', r: [4.8, 6] }, { cultivo: 'Naranjo', r: [4.8, 7] }, { cultivo: 'Mandarino', r: [4.8, 7.5] },
+      { cultivo: 'Pomelo', r: [3.5, 7] }, { cultivo: 'Vid vinificación', r: [7, 8.5] }, { cultivo: 'Vid mesa', r: [2, 3.5] },
+      { cultivo: 'Olivar', r: [11, 20] }, { cultivo: 'Aguacate', r: [24, 28] }
     ],
     eficiencia: { 'Muy arenoso': 0.87, Arenoso: 0.9, Franco: 0.95, Arcilloso: 1 },
     uniformidad: 0.9,
     limiteNOrganico: 170,
+    plantonNMax: 50, // plantones de leñosos: N mineral < 50 kg N/ha y año (tabla 5, Orden 2026)
     antiguedad: { suelo: 4, agua: 2, estiercol: 1 } // años; se pueden cambiar en Ajustes
   };
   // ETo media mensual (mm) de la zona de Mula, la misma en los 76 Excels
@@ -128,17 +133,16 @@
   function fA(no3, cartagena, T = TABLAS) {
     no3 = num(no3);
     if (no3 == null) return null;
-    if (cartagena && no3 > 100) return { valor: T.fACartagena, rango: null, txt: 'NO3 > 100 mg/kg en el Campo de Cartagena' };
-    const fila = T.fA.find((f) => no3 <= f.hasta) || T.fA[T.fA.length - 1];
-    return { valor: medio(fila.r), rango: fila.r, txt: (no3 <= 40 ? 'NO3 0-40 mg/kg' : 'NO3 > 40 mg/kg') };
+    const fila = T.fA.find((f) => (f.hasta === 40 ? no3 < 40 : no3 <= f.hasta)) || T.fA[T.fA.length - 1];
+    return { valor: medio(fila.r), rango: fila.r[0] === fila.r[1] ? null : fila.r, txt: fila.txt || '' };
   }
   function fB(plan, T = TABLAS) {
     if (!GRUPOS.includes(plan.grupo)) return { valor: T.fB.resto, rango: null, txt: 'Resto de cultivos' };
     const sep = n0(plan.marco && plan.marco.filas) || n0(plan.marco && plan.marco.arboles); // separación entre filas de árboles (tabla 3 de la Orden)
     const lineas = n0(plan.lineas) >= 2 ? 2 : 1;
-    const tramo = sep > 0 && sep < 5 ? 'menos5' : 'mas5';
+    const tramo = sep > 0 && sep <= 5 ? 'menos5' : 'mas5';
     const r = T.fB.lenosos[tramo][lineas];
-    return { valor: medio(r), rango: r, txt: `${lineas} línea${lineas > 1 ? 's' : ''} de emisores · filas ${tramo === 'menos5' ? '< 5 m' : '≥ 5 m'}` };
+    return { valor: medio(r), rango: r, txt: `${lineas} línea${lineas > 1 ? 's' : ''} de emisores · filas ${tramo === 'menos5' ? '≤ 5 m' : '> 5 m'}` };
   }
   function nHumus(mo, textura, T = TABLAS) {
     mo = num(mo);
@@ -147,6 +151,7 @@
     const pts = T.mo.puntos, vals = T.mo[col].map(medio);
     let v;
     if (mo <= pts[0]) v = vals[0] * mo / pts[0];
+    else if (mo > pts[pts.length - 1] && T.mo.mas3) v = medio(T.mo.mas3[col]);
     else if (mo >= pts[pts.length - 1]) v = vals[vals.length - 1];
     else {
       let i = 0; while (mo > pts[i + 1]) i++;
@@ -320,7 +325,7 @@
     if (isNaN(d)) return null;
     return (hoy - d) / (365.25 * 24 * 3600 * 1000);
   }
-  /* Años máximos de una analítica: en zona vulnerable, la de suelo es de cada campaña (Orden 16/06/2016) */
+  /* Años máximos de una analítica en zona vulnerable: suelo 1 año y agua 2 (ZV previas, Orden 30/11/2026). Pendiente: ZV nuevas (Mula) según RD 1051 */
   function maxAntiguedad(plan, tipo, T = TABLAS) {
     const max = +((T.antiguedad && T.antiguedad[tipo]) || (tipo === 'suelo' ? 4 : tipo === 'agua' ? 2 : 1));
     return plan && plan.vulnerable && tipo === 'suelo' ? Math.min(max, 1) : plan && plan.vulnerable && tipo === 'agua' ? Math.min(max, 2) : max;
@@ -347,9 +352,14 @@
     if (!camp) { add('alto', `Sin datos de la campaña ${campKey}`, 'finca'); return out; }
     const anal = { suelo: s, agua: w, estiercoles: Object.fromEntries(db.analiticas.filter((a) => a.tipo === 'estiercol').map((a) => [a.id, a])) };
     const b = balanceN(plan, camp, anal, 'estimado', cfg);
-    if (b.excede) add('alto', `N del plan ${r2(b.nAplicado, 1)} kg/ha supera el balance (${r2(b.aporte, 1)} kg/ha)`, 'balance');
+    if (b.excede) add('alto', `N del plan ${r2(b.nAplicado, 1)} kg/ha supera el balance (${r2(b.aporte, 1)} kg/ha)${plan.vulnerable ? ': en zona vulnerable puede ser infracción grave (art. 6 de la Orden de 30/11/2026)' : ''}`, 'balance');
     if (b.excedeOrg) add('alto', `N orgánico ${r2(b.nOrgTotal, 0)} kg/ha supera el límite de ${T.limiteNOrganico} kg/ha`, 'balance');
     if (plan.vulnerable) {
+      const ed = edad(plan, campKey), anioCult = ed != null ? ed + 1 : null, lim = T.plantonNMax || 50;
+      if (GRUPOS.includes(plan.grupo) && anioCult != null && anioCult <= (num(T.plantonHasta) ?? 3) && b.nAplicado >= lim)
+        add('alto', `Plantón (año ${anioCult} de cultivo): N mineral ${r2(b.nAplicado, 1)} kg/ha; en zona vulnerable debe ser menor de ${lim} kg N/ha y año`, 'fert');
+      const lodos = (b.est || []).filter((e) => { const t = T.estiercol.find((x) => norm(x.tipo) === norm(e.tipo)); return t && t.lodo; });
+      if (lodos.length) add('bajo', 'Lodos de depuradora: en zona vulnerable solo lodos tratados (RD 1051/2022); sin tratar están prohibidos', 'balance');
       const ex = T.exclusion && T.exclusion[plan.grupo];
       const ufs = (cfg.ufDe && cfg.ufDe(plan, camp)) || camp.ufAplicadas || [];
       const malM = ex ? ex.meses.filter((i) => n0(ufs[i] && ufs[i][0]) > 0.05) : [];

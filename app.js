@@ -2,7 +2,7 @@
 /* Planes de abonado · FG Agro — app de escritorio (Edge o Chrome en Windows).
    Fase 1: planes (fincas), analíticas compartidas, riego y balance de N con PDF estimado y cerrado.
    Los datos viven en OneDrive (carpeta «_App planes de abonado»), no en el código. */
-const APP_VERSION = '1.9.2';
+const APP_VERSION = '1.10.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -59,7 +59,7 @@ function migrar(d) {
 }
 let ixCache = { ref: null, ix: null };
 function ixProd() { if (!db) return FERT.indice([]); if (ixCache.ref !== db.productos || ixCache.n !== db.productos.length) ixCache = { ref: db.productos, n: db.productos.length, ix: FERT.indice(db.productos) }; return ixCache.ix; }
-const cfg = () => ({ ufDe: (p, c) => FERT.ufCampana(p, c, ixProd()), guia: guiaDe, eto: db.config.eto, kc: db.config.kc, tablas: { ...CALC.TABLAS, antiguedad: db.config.antiguedad, limiteNOrganico: +db.config.limiteNOrganico || 170 } });
+const cfg = () => ({ ufDe: (p, c) => FERT.ufCampana(p, c, ixProd()), guia: guiaDe, eto: db.config.eto, kc: db.config.kc, tablas: { ...CALC.TABLAS, antiguedad: db.config.antiguedad, limiteNOrganico: +db.config.limiteNOrganico || 170, plantonHasta: (db.config.guia || {}).plantonHasta } });
 /* Necesidades de la guía MAPA para la campaña camp de un plan (guia.js) */
 function guiaDe(p, camp) {
   const key = Object.keys(p.campanas || {}).find((k) => p.campanas[k] === camp) || ui.camp;
@@ -173,7 +173,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 /* ---------- Avisos, toast, banner, modal ---------- */
 let toastT = null;
-function toast(msg, mal = false) { const t = $('#toast'); t.textContent = msg; t.className = 'on' + (mal ? ' mal' : ''); clearTimeout(toastT); toastT = setTimeout(() => { t.className = ''; }, mal ? 6000 : 3000); }
+function toast(msg, mal = false, ms = 0) { const t = $('#toast'); t.textContent = msg; t.className = 'on' + (mal ? ' mal' : ''); clearTimeout(toastT); toastT = setTimeout(() => { t.className = ''; }, ms || (mal ? 6000 : 3000)); }
 function banner(html, rojo = false) { const b = $('#banner'); b.innerHTML = html; b.className = 'banner' + (rojo ? ' rojo' : ''); b.hidden = false; }
 function ocultarBanner() { $('#banner').hidden = true; }
 function modal(titulo, cuerpo, { pie = '', ancho = false } = {}) {
@@ -247,8 +247,19 @@ async function abrir() {
   if (!logoCache && od === 'listo') logoCache = await ALM.logo();
   if (logoCache && db && conn === 'listo' && !db.config.logo) commit((d) => { d.config.logo = logoCache; }, { render: false });
   prepararVista(); renderAll();
+  avisoOrden2026();
   procesarPendientes();
   traerTextosPendientes();
+}
+/* 1.10.0: una vez por equipo, aviso de la Orden de nitratos de 30/11/2026 y de los planes de zona vulnerable con avisos altos */
+function avisoOrden2026() {
+  try {
+    if (!db || conn !== 'listo' || localStorage.getItem('pa-orden2026')) return;
+    const zv = db.planes.filter((p) => p.vulnerable && !planDeBaja(p) && activoEnCamp(p, ui.camp));
+    const conAlto = zv.filter((p) => avisosDe(p).some((a) => a.nivel === 'alto' && /balance|exclusión|Plantón/.test(a.txt))).length;
+    toast(`Normativa de nitratos 2026 aplicada (tablas y textos). ${conAlto ? conAlto + ' planes de zona vulnerable con avisos de N: filtro «Con avisos».' : 'Sin planes de zona vulnerable que superen el N.'}`, false, 10000);
+    localStorage.setItem('pa-orden2026', '1');
+  } catch (e) { /* sin localStorage: no pasa nada */ }
 }
 
 /* ---------- OneDrive (solo en el ordenador): Excels y PDF ---------- */
@@ -602,7 +613,6 @@ function tabFinca(el, p) {
       ${campo('Superficie (ha)', 'p.superficie', p.superficie)}
       ${campo('Nº de árboles', 'p.arboles', p.arboles, { auto: p.superficie && p.arboles ? fmt(p.arboles / p.superficie, 0) + ' árboles/ha reales' : '' })}
       <label class="fld"><span>Zona vulnerable</span><span class="chk"><input type="checkbox" data-k="p.vulnerable" ${p.vulnerable ? 'checked' : ''}> Sí, en zona vulnerable</span></label>
-      <label class="fld"><span>Campo de Cartagena</span><span class="chk"><input type="checkbox" data-k="p.campoCartagena" ${p.campoCartagena ? 'checked' : ''}> Sí (fA 40 % si NO3 &gt; 100)</span></label>
     </div>
     <h3 style="margin-top:18px">Riego y marco</h3>
     <div class="grid4">
