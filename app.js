@@ -2,7 +2,7 @@
 /* Planes de abonado · FG Agro — app de escritorio (Edge o Chrome en Windows).
    Fase 1: planes (fincas), analíticas compartidas, riego y balance de N con PDF estimado y cerrado.
    Los datos viven en OneDrive (carpeta «_App planes de abonado»), no en el código. */
-const APP_VERSION = '1.12.0';
+const APP_VERSION = '1.12.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1382,13 +1382,13 @@ const claveMes = (camp, i) => `${camp}-${String(i + 1).padStart(2, '0')}`;
 function marcarRevisado(camp, i, si) { camp.informes = camp.informes || {}; camp.informes[i] = { ...(camp.informes[i] || {}), revisado: !!si }; }
 /* Recomendaciones de analítica para el informe (mismo criterio que los avisos: Ajustes › Avisos y normativa) */
 function analiticasInforme(p, camp) {
-  const A = analDePlan(p), T = db.config.antiguedad || {}, marcas = [], recs = [];
+  const A = analDePlan(p), marcas = [], recs = [];
   const mesAnio = (iso) => { const [y, m] = String(iso || '').slice(0, 7).split('-'); return m ? `${m}/${y}` : ''; };
   const mesLargo = (iso) => { const [y, m] = String(iso || '').slice(0, 7).split('-'); return m ? `${CALC.MESES[+m - 1].toLowerCase()} de ${y}` : ''; };
   const porque = { suelo: 'Con ella ajustamos mejor el nitrógeno que aporta el suelo, la materia orgánica y el equilibrio de nutrientes.', agua: 'Con una analítica al día ajustamos mejor lo que aporta el agua, las sales y el ácido para los goteros.', estiercol: 'Conocer su riqueza real permite descontarlo bien del abonado.' };
   const nom = { suelo: 'suelo', agua: 'agua', estiercol: 'estiércol' };
   const revisar = (tipo, a) => {
-    const max = CALC.maxAntiguedad(p, tipo, { antiguedad: T });
+    const max = CALC.maxAntiguedad(p, tipo, cfg().tablas);
     if (a && a.origen === 'cartografia') { recs.push({ titulo: `Recomendación: hacer una analítica de ${nom[tipo]}`, texto: `Los datos de ${nom[tipo]} de esta finca son de la cartografía oficial de suelos, no de una analítica. ${porque[tipo]}` }); return; }
     if (!a || a.plantilla || !a.fecha) { recs.push({ titulo: `Recomendación: hacer una analítica de ${nom[tipo]}`, texto: `No tenemos una analítica de ${nom[tipo]} de esta finca. ${porque[tipo]}` }); return; }
     const e = CALC.edadAnios(a.fecha);

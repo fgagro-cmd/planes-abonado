@@ -346,7 +346,7 @@
   const tipoZV = (plan) => (plan && (plan.zv === 'nueva' || plan.zv === 'previa') ? plan.zv : plan && plan.vulnerable ? 'nueva' : '');
   const zvTxt = (plan, T = TABLAS) => { const z = tipoZV(plan); return z ? 'Sí · ' + T.zv[z].corto : 'No'; };
   /* Años obligatorios de una analítica según el tipo de ZV (null = sin obligación) */
-  function antiguedadLegal(plan, tipo, T = TABLAS) { const z = tipoZV(plan); return z && T.zv[z] ? (T.zv[z][tipo] ?? null) : null; }
+  function antiguedadLegal(plan, tipo, T = TABLAS) { const z = tipoZV(plan); const zv = T.zv || TABLAS.zv; return z && zv[z] ? (zv[z][tipo] ?? null) : null; }
   /* Años máximos de una analítica: el criterio de Ajustes, sin pasar del obligatorio en zona vulnerable */
   function maxAntiguedad(plan, tipo, T = TABLAS) {
     const max = +((T.antiguedad && T.antiguedad[tipo]) || (tipo === 'suelo' ? 4 : tipo === 'agua' ? 2 : 1));
