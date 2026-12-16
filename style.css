@@ -310,3 +310,9 @@ table.t th.n { text-align: right; }
 table.obj { table-layout: fixed; }
 table.obj th:first-child, table.obj td:first-child { width: 130px; }
 table.obj tr.pct td { border-bottom: 0; padding-top: 0; }
+
+/* 1.13.0 · hoja de pedido automática (Informes) */
+details.pedauto{margin-top:14px;border-top:1px solid var(--line, #dde5e1);padding-top:10px}
+details.pedauto summary{cursor:pointer;min-height:36px;display:flex;align-items:center;gap:6px}
+.pedlist{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px}
+.pedlist label{display:flex;align-items:center;gap:6px;min-height:36px;font-size:14px}

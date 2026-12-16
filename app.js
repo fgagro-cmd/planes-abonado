@@ -2,7 +2,7 @@
 /* Planes de abonado · FG Agro — app de escritorio (Edge o Chrome en Windows).
    Fase 1: planes (fincas), analíticas compartidas, riego y balance de N con PDF estimado y cerrado.
    Los datos viven en OneDrive (carpeta «_App planes de abonado»), no en el código. */
-const APP_VERSION = '1.12.1';
+const APP_VERSION = '1.13.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -251,6 +251,7 @@ async function abrir() {
   prepararVista(); renderAll();
   avisoOrden2026();
   procesarPendientes();
+  escribirEstadoEnvio();
   traerTextosPendientes();
 }
 /* 1.10.0: una vez por equipo, aviso de la Orden de nitratos de 30/11/2026 y de los planes de zona vulnerable con avisos altos */
@@ -274,7 +275,7 @@ async function conectarOneDrive() {
     } else { toast('En este equipo no se puede usar la carpeta de OneDrive', true); return false; }
     od = 'listo'; ocultarBanner();
     if (!logoCache) logoCache = await ALM.logo();
-    renderAll(); procesarPendientes();
+    renderAll(); procesarPendientes(); escribirEstadoEnvio();
     return true;
   } catch (e) { if (e.name !== 'AbortError') toast(e.message || String(e), true); return false; }
 }
@@ -336,7 +337,7 @@ async function procesarPendientes() {
         reg.pendiente = false; reg.ruta = ya ? ya.ruta : 'Pasado a OneDrive (sin confirmar la ruta)';
       }
     }, { render: false });
-    if (n || colgados.length) { if (n) toast(`${plural(n, 'PDF pasado', 'PDF pasados')} a OneDrive`); renderAll(); }
+    if (n || colgados.length) { if (n) toast(`${plural(n, 'PDF pasado', 'PDF pasados')} a OneDrive`); renderAll(); escribirEstadoEnvio(); }
   } catch (e) { if (e.code !== 'offline') toast('No se pudieron pasar los PDF a OneDrive: ' + (e.message || e), true); }
   finally { pasandoPdf = false; }
 }
@@ -1437,7 +1438,7 @@ function datosInforme(p, campKey, i) {
 }
 const nombreInforme = (p, campKey, i) => `${p.nombre} ${CALC.MESES[i]} ${campKey}.pdf`;
 /* Crea el PDF del mes. En el ordenador: carpeta del cliente + copia en «Planes de abonado». En la tablet: queda en Drive hasta que el ordenador lo pase. */
-async function generarInforme(p, campKey, i, { abrir = true, silencio = false } = {}) {
+async function generarInforme(p, campKey, i, { abrir = true, silencio = false, pedido = true } = {}) {
   const camp = p.campanas && p.campanas[campKey]; if (!camp) return false;
   try {
     const blob = PDF.informe(datosInforme(p, campKey, i));
@@ -1457,8 +1458,76 @@ async function generarInforme(p, campKey, i, { abrir = true, silencio = false } 
     }
     if (abrir) verPdf(blob, nombre);
     commit(() => { camp.informes = camp.informes || {}; camp.informes[i] = { ...(camp.informes[i] || {}), ...reg, revisado: true }; }, { render: false });
+    if (pedido) {
+      const hechos = await pedidosAuto([p.cliente || 'Sin cliente'], campKey, i).catch(() => []);
+      if (hechos.length && !silencio) toast('Hoja de pedido creada: ' + hechos.join(', '));
+      escribirEstadoEnvio();
+    }
     return true;
   } catch (e) { if (!silencio) toast('No se pudo crear el informe: ' + (e.message || e), true); else throw e; return false; }
+}
+/* ---------- Hoja de pedido automática y estado para «Enviar planes» (1.13.0) ----------
+   db.titulares[cliente].pedidoAuto = true → al tener generados todos sus informes del mes se crea
+   «Pedido <cliente> <Mes> <año>.pdf» en «Planes de abonado» (la tablet lo deja en Drive y el ordenador lo pasa).
+   «Planes de abonado/_estado envio.json» dice, por mes y cliente, qué planes tiene y cuáles están hechos. */
+const pedidoAutoDe = (cli) => !!((db.titulares || {})[cli] || {}).pedidoAuto;
+const nombrePedido = (cli, campKey, i) => `Pedido ${cli} ${CALC.MESES[i]} ${campKey}.pdf`;
+function planesClienteMes(cli, campKey, i, d = db) {
+  return d.planes.filter((q) => (q.cliente || 'Sin cliente') === cli && !bajaEn(q, campKey, i) && q.campanas && q.campanas[campKey])
+    .sort((a, b) => (a.finca || '').localeCompare(b.finca || '', 'es') || a.nombre.localeCompare(b.nombre, 'es'));
+}
+const informeHecho = (q, campKey, i) => { const inf = q.campanas[campKey].informes && q.campanas[campKey].informes[i]; return !!(inf && inf.fecha); };
+async function pedidosAuto(clientes, campKey, i, { forzarMarca = false } = {}) {
+  const hechos = [];
+  for (const cli of [...new Set(clientes)]) {
+    if (!forzarMarca && !pedidoAutoDe(cli)) continue;
+    const ps = planesClienteMes(cli, campKey, i);
+    if (!ps.length || !ps.every((q) => informeHecho(q, campKey, i))) continue;
+    const meses = [{ i, camp: campKey }];
+    const d = datosPedidosCliente(cli, ps, meses);
+    if (!d.total.length) continue;
+    const nombre = nombrePedido(cli, campKey, i);
+    const blob = PDF.pedidos({ logo: logoCache, autor: db.config.autor || '', intervalo: textoIntervalo(meses), ...d });
+    const reg = { fecha: new Date().toISOString(), ruta: null, pendiente: false };
+    if (od === 'pedir-permiso') { if (await ALM.reconectar().catch(() => false)) od = 'listo'; }
+    if (od === 'listo') reg.ruta = await ALM.guardarEnRaiz(CARPETA_INFORMES, nombre, blob);
+    else if (!offline) { await NUBE.subirPdf(nombre, blob, { tipo: 'raiz', carpeta: CARPETA_INFORMES }); reg.pendiente = true; }
+    else continue;
+    commit((dd) => { dd.pedidosAuto = dd.pedidosAuto || {}; const k = claveMes(campKey, i); dd.pedidosAuto[k] = { ...(dd.pedidosAuto[k] || {}), [cli]: { ...reg, archivo: nombre.replace(/[\\/:*?"<>|]/g, '-') } }; }, { render: false });
+    hechos.push(cli);
+  }
+  return hechos;
+}
+function datosEstadoEnvio(d = db) {
+  const limpio = (n) => n.replace(/[\\/:*?"<>|]/g, '-');
+  const conInf = new Set();
+  for (const p of d.planes) for (const [ck, c] of Object.entries(p.campanas || {})) for (const [k, inf] of Object.entries(c.informes || {})) if (inf && inf.fecha) conInf.add(claveMes(ck, +k));
+  const claves = [...conInf].sort().slice(-4);
+  const meses = claves.map((k) => {
+    const campKey = k.slice(0, 4), i = +k.slice(5) - 1;
+    const clis = [...new Set(d.planes.filter((q) => !bajaEn(q, campKey, i) && q.campanas && q.campanas[campKey]).map((q) => q.cliente || 'Sin cliente'))].sort((a, b) => a.localeCompare(b, 'es'));
+    return {
+      campana: campKey, mes: i, nombreMes: CALC.MESES[i],
+      clientes: clis.map((cli) => {
+        const ps = planesClienteMes(cli, campKey, i, d);
+        const ped = ((d.pedidosAuto || {})[k] || {})[cli] || null;
+        return {
+          cliente: cli, mxCli: (ps.find((q) => q.mxCli) || {}).mxCli || '', pedidoAuto: !!((d.titulares || {})[cli] || {}).pedidoAuto,
+          pedido: ped ? { archivo: ped.archivo, fecha: ped.fecha, pendiente: !!ped.pendiente } : null,
+          planes: ps.map((q) => { const inf = (q.campanas[campKey].informes || {})[i] || {}; return { nombre: q.nombre, finca: q.finca || '', carpeta: q.carpeta || ((q.cliente || 'Sin cliente') + '/' + (q.finca || 'Sin finca')), archivo: limpio(nombreInforme(q, campKey, i)), fecha: inf.fecha || null, pendiente: !!inf.pendiente }; })
+        };
+      })
+    };
+  });
+  return { app: 'Planes de abonado', version: APP_VERSION, generado: new Date().toISOString(), meses };
+}
+let estadoTimer = null;
+function escribirEstadoEnvio() {
+  clearTimeout(estadoTimer);
+  estadoTimer = setTimeout(async () => {
+    if (od !== 'listo' || !db) return;
+    try { await ALM.guardarEnRaiz(CARPETA_INFORMES, '_estado envio.json', new Blob([JSON.stringify(datosEstadoEnvio(), null, 1)], { type: 'application/json' })); } catch (e) { /* lo intenta la próxima vez */ }
+  }, 2500);
 }
 function mesInforme() {
   const hoy = new Date();
@@ -1561,8 +1630,29 @@ function renderInformes(v) {
         <td><input type="checkbox" data-irev="${p.id}" ${e.inf.revisado ? 'checked' : ''} aria-label="Revisado"></td>
         <td>${estadoPdf(e.inf)}</td>
         <td class="nw"><button class="btn peq" data-iab="${p.id}">Abrir</button> <button class="btn peq" data-ipdf="${p.id}">PDF</button></td></tr>`).join('') || '<tr><td colspan="9" class="muted">Ningún plan con ese filtro.</td></tr>'}</table></div>
-    <p class="small muted" style="margin-top:10px">Los PDF se guardan como <code>Clientes/&lt;carpeta&gt;/Planes de abonado/&lt;plan&gt; ${esc(CALC.MESES[i])} ${esc(ui.camp)}.pdf</code> y una copia en <code>${esc(CARPETA_INFORMES)}</code>. En la tablet quedan en Drive y el ordenador los pasa solos. Asesor marca como enviado el mes de los clientes con todos sus planes generados.</p></div>`;
+    <p class="small muted" style="margin-top:10px">Los PDF se guardan como <code>Clientes/&lt;carpeta&gt;/Planes de abonado/&lt;plan&gt; ${esc(CALC.MESES[i])} ${esc(ui.camp)}.pdf</code> y una copia en <code>${esc(CARPETA_INFORMES)}</code>. En la tablet quedan en Drive y el ordenador los pasa solos. Asesor marca como enviado el mes de los clientes con todos sus planes generados.</p>
+    ${(() => {
+      const clis = [...new Set(conCamp.map((x) => x.p.cliente || 'Sin cliente'))].sort((a, b) => a.localeCompare(b, 'es'));
+      const marc = clis.filter(pedidoAutoDe);
+      const hechos = (db.pedidosAuto || {})[claveMes(ui.camp, i)] || {};
+      return `<details class="pedauto" ${ui.pedAbierto ? 'open' : ''}><summary><b>Hoja de pedido con el informe</b> · ${plural(marc.length, 'cliente', 'clientes')}</summary>
+      <p class="small muted">A los clientes marcados se les crea sola su hoja de pedido de ${esc(mesTxt)} (<code>Pedido &lt;cliente&gt; ${esc(CALC.MESES[i])} ${esc(ui.camp)}.pdf</code> en <code>${esc(CARPETA_INFORMES)}</code>) cuando están generados todos sus informes del mes. «Enviar planes» la adjunta al WhatsApp.</p>
+      <div class="pedlist">${clis.map((c) => `<label><input type="checkbox" data-ped="${esc(c)}" ${pedidoAutoDe(c) ? 'checked' : ''}> ${esc(c)}${hechos[c] ? ` <span class="chip v small">${fechaEs(hechos[c].fecha)}</span>` : ''}</label>`).join('')}</div>
+      <div class="row" style="margin-top:10px"><button class="btn peq" id="iPed" ${marc.length ? '' : 'disabled'}>Crear ahora las de los clientes completos</button></div></details>`;
+    })()}</div>`;
   $$('[data-im]', v).forEach((b) => { b.onclick = () => { ui.infMes = +b.dataset.im; renderAll(); }; });
+  const pd = $('details.pedauto', v); if (pd) pd.ontoggle = () => { ui.pedAbierto = pd.open; };
+  $$('[data-ped]', v).forEach((c) => { c.onchange = () => { const cli = c.dataset.ped; commit((d) => { d.titulares = d.titulares || {}; d.titulares[cli] = { ...(d.titulares[cli] || {}), pedidoAuto: c.checked }; }); escribirEstadoEnvio(); }; });
+  if ($('#iPed', v)) $('#iPed', v).onclick = async () => {
+    $('#iPed', v).disabled = true;
+    const clis = [...new Set(conCamp.map((x) => x.p.cliente || 'Sin cliente'))].filter(pedidoAutoDe);
+    try {
+      const hechos = await pedidosAuto(clis, ui.camp, i);
+      const faltan = clis.filter((c) => !hechos.includes(c));
+      toast(hechos.length ? `Hojas de pedido creadas: ${hechos.join(', ')}${faltan.length ? ` · sin todos los informes: ${faltan.join(', ')}` : ''}` : 'Ningún cliente marcado tiene todos sus informes del mes', !hechos.length);
+    } catch (e) { toast('No se pudo crear: ' + (e.message || e), true); }
+    escribirEstadoEnvio(); renderAll();
+  };
   const iq = $('#iq', v); iq.oninput = () => { ui.infQ = iq.value; const pos = iq.selectionStart; renderInformes(v); const n = $('#iq'); n.focus(); n.setSelectionRange(pos, pos); };
   $$('[data-if]', v).forEach((b) => { b.onclick = () => { ui.infFiltro = b.dataset.if; renderInformes(v); }; });
   $('#iTxt', v).onclick = () => { ui.vista = 'textos'; ui.txtMes = i; renderAll(); };
@@ -1593,10 +1683,13 @@ function renderInformes(v) {
     for (let k = 0; k < lote.length; k++) {
       const { p } = lote[k];
       $('#gTxt', md).textContent = `${k + 1}/${lote.length} · ${p.nombre}`; $('.prog i', md).style.width = ((k + 1) / lote.length * 100) + '%';
-      try { await generarInforme(p, ui.camp, i, { abrir: false, silencio: true }); } catch (e) { errores.push(`${p.nombre}: ${e.message || e}`); }
+      try { await generarInforme(p, ui.camp, i, { abrir: false, silencio: true, pedido: false }); } catch (e) { errores.push(`${p.nombre}: ${e.message || e}`); }
       await new Promise((r) => setTimeout(r, 0));
     }
-    $('.cuerpo', md).innerHTML = `<p><b>${plural(lote.length - errores.length, 'informe generado', 'informes generados')}</b> ${od === 'listo' ? `en la carpeta de cada cliente y en <code>${esc(CARPETA_INFORMES)}</code>` : 'en Drive: el ordenador los pasará a OneDrive'}.</p>${errores.length ? `<p class="rojo small">${errores.map(esc).join('<br>')}</p>` : ''}`;
+    let pedidos = [];
+    try { pedidos = await pedidosAuto(lote.map(({ p }) => p.cliente || 'Sin cliente'), ui.camp, i); } catch (e) { errores.push('Hojas de pedido: ' + (e.message || e)); }
+    escribirEstadoEnvio();
+    $('.cuerpo', md).innerHTML = `${pedidos.length ? `<p class="small">Hojas de pedido: ${esc(pedidos.join(', '))}.</p>` : ''}<p><b>${plural(lote.length - errores.length, 'informe generado', 'informes generados')}</b> ${od === 'listo' ? `en la carpeta de cada cliente y en <code>${esc(CARPETA_INFORMES)}</code>` : 'en Drive: el ordenador los pasará a OneDrive'}.</p>${errores.length ? `<p class="rojo small">${errores.map(esc).join('<br>')}</p>` : ''}`;
     const pie = document.createElement('footer'); pie.innerHTML = '<button class="btn p" data-cerrar>Cerrar</button>'; md.appendChild(pie);
     $$('[data-cerrar]', md).forEach((b) => { b.onclick = cerrarModal; });
     renderAll();
