@@ -454,7 +454,10 @@
         }
       });
       const totN = e3a1 + n0(b.nAplicado);
-      if (e3a1 > 0.05 && totN > 0 && e3a1 / totN > 0.25 + 1e-9) add('alto', `Estiércol de fondo: ${String(r2(e3a1, 1)).replace('.', ',')} kg N/ha el primer año = ${Math.round(e3a1 / totN * 100)} % del N total; en riego localizado como máximo el 25 %`, 'analiticas');
+      const fx = (v) => String(r2(v, 1)).replace('.', ',');
+      // Sin N programado todavía no se puede comprobar: se avisa de lo que hará falta (estiércol ≤ 25 % → abono mineral ≥ 3 × estiércol)
+      if (e3a1 > 0.05 && !(n0(b.nAplicado) > 0.05)) add('bajo', `Estiércol de fondo: ${fx(e3a1)} kg N/ha el primer año. Aún no hay N programado en Fertirrigación; para no pasar del 25 % del N total, el plan tendrá que llevar al menos ${fx(e3a1 * 3)} kg N/ha de abono`, 'analiticas');
+      else if (e3a1 > 0.05 && totN > 0 && e3a1 / totN > 0.25 + 1e-9) add('alto', `Estiércol de fondo: ${String(r2(e3a1, 1)).replace('.', ',')} kg N/ha el primer año = ${Math.round(e3a1 / totN * 100)} % del N total; en riego localizado como máximo el 25 %`, 'analiticas');
       // Balance cerrado de la campaña anterior
       const prev = String(+campKey - 1), pc = plan.campanas && plan.campanas[prev];
       if (pc && num(pc.produccionEst) && !num(pc.produccionReal) && hoy >= new Date(`${campKey}-01-01T00:00:00`)) add('medio', `Cierra el balance de N de la campaña ${prev}: falta la producción real (pestaña Balance N de ${prev})`, 'balance');
