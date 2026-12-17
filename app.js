@@ -2,7 +2,7 @@
 /* Planes de abonado · FG Agro — app de escritorio (Edge o Chrome en Windows).
    Fase 1: planes (fincas), analíticas compartidas, riego y balance de N con PDF estimado y cerrado.
    Los datos viven en OneDrive (carpeta «_App planes de abonado»), no en el código. */
-const APP_VERSION = '1.15.1';
+const APP_VERSION = '1.15.2';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -662,6 +662,49 @@ function tabFinca(el, p) {
   if (od === 'listo') ALM.existeCarpetaCliente(p.carpeta).then((ok) => { const s = $('#fCarp'); if (s && !ok) s.innerHTML += ' <span class="chip amb">esa carpeta no existe: se creará con el primer PDF</span>'; });
 }
 
+/* ----- Estiércol sin analítica: un registro «tabla» por tipo, que se crea solo al elegirlo (1.15.2) ----- */
+const EST_VALORES = ['n', 'ms', 'p2o5', 'k2o', 'cao', 'mgo'];
+const esTablaPura = (a) => a && a.tipo === 'estiercol' && a.origen === 'tabla' && EST_VALORES.every((k) => CALC.num((a.v || {})[k]) == null);
+function idSinAnalitica(d, tipo) {
+  let a = d.analiticas.find((x) => esTablaPura(x) && CALC.norm((x.v || {}).tipo) === CALC.norm(tipo));
+  if (!a) { a = { id: uid('a'), tipo: 'estiercol', nombre: `${tipo} (sin analítica)`, origen: 'tabla', fecha: '', ref: '', v: { tipo }, u: {} }; d.analiticas.push(a); }
+  return a.id;
+}
+/* Desplegable de estiércol: «sin analítica» por tipo de la tabla 4 y, aparte, las analíticas o boletines */
+function opcionesEstiercol(selId) {
+  const sel = db.analiticas.find((a) => a.id === selId);
+  const selTipo = esTablaPura(sel) ? (sel.v || {}).tipo : null;
+  const conAnal = db.analiticas.filter((a) => a.tipo === 'estiercol' && !esTablaPura(a)).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+  return `<optgroup label="Sin analítica (tabla 4 y bibliografía)">${CALC.TABLAS.estiercol.map((t) => `<option value="tabla:${esc(t.tipo)}" ${selTipo && CALC.norm(selTipo) === CALC.norm(t.tipo) ? 'selected' : ''}>${esc(t.tipo)}</option>`).join('')}</optgroup>` +
+    (conAnal.length ? `<optgroup label="Con analítica o boletín">${conAnal.map((a) => `<option value="${a.id}" ${a.id === selId ? 'selected' : ''}>${esc(a.nombre)} · ${esc((a.v && a.v.tipo) || '')} · ${a.origen === 'tabla' ? 'valores propios' : a.origen === 'ganadero' ? 'boletín ganadero ' + fechaEs(a.fecha) : fechaEs(a.fecha)}</option>`).join('')}</optgroup>` : '');
+}
+const analIdDeOpcion = (d, v) => (v.startsWith('tabla:') ? idSinAnalitica(d, v.slice(6)) : v);
+function anadirEstiercol(p, camp) {
+  const ov = CALC.TABLAS.estiercol.find((t) => /oveja/i.test(t.tipo));
+  const m = modal('Añadir estiércol', `<div class="grid4">
+      <label class="fld" style="grid-column:span 2"><span>Estiércol</span><select id="eaSel">${opcionesEstiercol(null).replace(`value="tabla:${esc(ov ? ov.tipo : '')}"`, `value="tabla:${esc(ov ? ov.tipo : '')}" selected`)}</select></label>
+      <label class="fld"><span>Dosis (kg/ha)</span><input id="eaDosis" inputmode="decimal" placeholder="p. ej. 10000"></label>
+      <label class="fld"><span>Año</span><select id="eaAnio">${[1, 2, 3].map((n) => `<option value="${n}">${n}º año${n === 1 ? ' (aplicado esta campaña)' : ''}</option>`).join('')}</select></label>
+      <label class="fld"><span>Fecha de aplicación</span><input type="date" id="eaFecha"></label></div>
+    <p class="small muted" id="eaInfo" style="margin-top:10px"></p>
+    <p class="small muted">Si luego te llega el boletín del ganadero o una analítica, créala con «+ Analítica o boletín de estiércol» y elígela en la fila.</p>`,
+  { pie: '<button class="btn" data-cerrar>Cancelar</button><button class="btn p" id="eaOk">Añadir</button>', ancho: true });
+  const info = () => {
+    const v = $('#eaSel', m).value;
+    if (!v.startsWith('tabla:')) { $('#eaInfo', m).textContent = 'Se usan los datos de esa analítica o boletín; lo que falte, de la tabla 4 y la bibliografía.'; return; }
+    const t = cfg().tablas.estiercol.find((x) => x.tipo === v.slice(6)) || {}, r = t.ref || {};
+    $('#eaInfo', m).textContent = `Sin analítica: N ${fmtIn(t.n ? t.n[1] : '')} % s.m.s. (máximo de la tabla 4)` + (t.humedo ? ', sobre materia húmeda' : `; materia seca ${r.ms != null ? fmtIn(r.ms) + ' %' : fmtIn(CALC.TABLAS.msDefecto) + ' % (sin referencia)'}`) +
+      `; P2O5 ${r.p2o5 != null ? fmtIn(r.p2o5) + ' %' : '0 (sin referencia)'}; K2O ${r.k2o != null ? fmtIn(r.k2o) + ' %' : '0 (sin referencia)'}${r.fuente ? ' (' + r.fuente + ')' : ''}.`;
+  };
+  $('#eaSel', m).onchange = info; info();
+  $('#eaOk', m).onclick = () => {
+    const dosis = CALC.num($('#eaDosis', m).value);
+    if (!(dosis > 0)) { toast('Pon la dosis en kg/ha', true); return; }
+    commit((d) => { camp.estiercoles = camp.estiercoles || []; camp.estiercoles.push({ analId: analIdDeOpcion(d, $('#eaSel', m).value), dosis, anio: +$('#eaAnio', m).value, fecha: $('#eaFecha', m).value || '' }); }, { render: false });
+    cerrarModal(); renderDetalleSoloCuerpo(); toast('Estiércol añadido');
+  };
+}
+
 /* ----- Pestaña Analíticas del plan ----- */
 const RANGOS = { pctK: [0.025, 0.05], pctCa: [0.7, 0.75], pctMg: [0.08, 0.15] };
 function opcionesAnal(tipo, sel) {
@@ -696,7 +739,6 @@ function resumenAgua(a) {
 }
 function tabAnaliticas(el, p, camp) {
   const s = anal(p.analSuelo), w = anal(p.analAgua);
-  const ests = db.analiticas.filter((a) => a.tipo === 'estiercol');
   el.innerHTML = `<div class="grid2">
     <div><h3>Suelo</h3><div class="row"><select class="cell izq" id="aSuelo" style="flex:1">${opcionesAnal('suelo', p.analSuelo)}</select>
       ${s ? '<button class="btn peq" id="aSueloEd">Editar</button>' : ''}<button class="btn peq" id="aSueloN">+ Nueva</button></div>${resumenSuelo(s)}</div>
@@ -705,12 +747,12 @@ function tabAnaliticas(el, p, camp) {
     <h3 style="margin-top:20px">Estiércoles y enmiendas orgánicas · campaña ${esc(ui.camp)}</h3>
     ${camp ? `<p class="small muted">Restan N, P, K, Ca y Mg siempre, sea o no zona vulnerable. El año de aplicación marca el % de N que se mineraliza (tabla 4). Sin analítica: N con el máximo de la tabla 4 y materia seca, P y K de bibliografía (Ajustes). P₂O₅ y K₂O en kg/ha.</p>
     <table class="t"><tr><th>Analítica de estiércol</th><th class="n">Dosis (kg/ha)</th><th>Año</th><th>Fecha de aplicación</th><th class="n">N total (kg/ha)</th><th class="n">N mineralizado</th><th class="n">P₂O₅</th><th class="n">K₂O</th><th></th></tr>
-    ${(camp.estiercoles || []).map((e, i) => { const b = CALC.balanceN(p, { ...camp, estiercoles: [e] }, analDePlan(p), 'estimado', cfg()).est[0] || {}; return `<tr><td><select class="cell izq" data-est="${i}" data-c="analId">${ests.map((a) => `<option value="${a.id}" ${a.id === e.analId ? 'selected' : ''}>${esc(a.nombre)} · ${esc((a.v && a.v.tipo) || '')} · ${a.origen === 'tabla' ? 'SIN ANALÍTICA' : fechaEs(a.fecha)}</option>`).join('')}</select>${b.sinAnalitica ? '<div class="small muted">Sin analítica: tabla 4 (N máx.) y bibliografía</div>' : ''}</td>
+    ${(camp.estiercoles || []).map((e, i) => { const b = CALC.balanceN(p, { ...camp, estiercoles: [e] }, analDePlan(p), 'estimado', cfg()).est[0] || {}; return `<tr><td><select class="cell izq" data-est="${i}" data-c="analId">${opcionesEstiercol(e.analId)}</select>${b.sinAnalitica ? '<div class="small muted">Sin analítica: tabla 4 (N máx.) y bibliografía</div>' : ''}</td>
       <td class="w"><input class="cell" data-est="${i}" data-c="dosis" value="${fmtIn(e.dosis)}"></td>
       <td><select class="cell izq" data-est="${i}" data-c="anio">${[1, 2, 3].map((n) => `<option value="${n}" ${+e.anio === n ? 'selected' : ''}>${n}º año</option>`).join('')}</select></td>
       <td><input type="date" class="cell izq" data-est="${i}" data-c="fecha" value="${esc(e.fecha || '')}" style="width:auto"></td>
       <td class="n">${fmt(b.nTotal, 1)}</td><td class="n">${fmt(b.nMin, 1)}</td><td class="n">${fmt(b.p2o5, 1)}</td><td class="n">${fmt(b.k2o, 1)}</td><td><div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn peq" data-est5b="${i}" title="Datos de la recepción para el Registro 5-B">Recepción${e.doc || e.rega ? ' ✓' : ''}</button><button class="btn peq rojo" data-estdel="${i}">Quitar</button></div></td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">No se aplica estiércol esta campaña.</td></tr>'}
-    </table><div class="row" style="margin-top:8px"><button class="btn peq" id="aEstAdd" ${ests.length ? '' : 'disabled'}>+ Añadir estiércol</button><button class="btn peq" id="aEstN">+ Nueva analítica de estiércol</button></div>` : '<p class="muted">Crea antes la campaña.</p>'}`;
+    </table><div class="row" style="margin-top:8px"><button class="btn peq p" id="aEstAdd">+ Añadir estiércol</button><button class="btn peq" id="aEstN">+ Analítica o boletín de estiércol</button></div>` : '<p class="muted">Crea antes la campaña.</p>'}`;
   $('#aSuelo', el).onchange = (e) => { commit(() => { p.analSuelo = e.target.value || null; }, { render: false }); renderDetalleSoloCuerpo(); };
   $('#aAgua', el).onchange = (e) => { commit(() => { p.analAgua = e.target.value || null; }, { render: false }); renderDetalleSoloCuerpo(); };
   if (s) $('#aSueloEd', el).onclick = () => editarAnalitica(s);
@@ -720,13 +762,13 @@ function tabAnaliticas(el, p, camp) {
   if (!camp) return;
   $$('[data-est]', el).forEach((inp) => inp.addEventListener('change', () => {
     const i = +inp.dataset.est, c = inp.dataset.c;
-    commit(() => { const e = camp.estiercoles[i]; e[c] = c === 'analId' || c === 'fecha' ? inp.value : (CALC.num(inp.value) ?? 0); }, { render: false });
+    commit((d) => { const e = camp.estiercoles[i]; e[c] = c === 'analId' ? analIdDeOpcion(d, inp.value) : c === 'fecha' ? inp.value : (CALC.num(inp.value) ?? 0); }, { render: false });
     renderDetalleSoloCuerpo();
   }));
   $$('[data-est5b]', el).forEach((b) => { b.onclick = () => editarRecepcion(p, camp, +b.dataset.est5b); });
   $$('[data-estdel]', el).forEach((b) => { b.onclick = () => { commit(() => { camp.estiercoles.splice(+b.dataset.estdel, 1); }, { render: false }); renderDetalleSoloCuerpo(); }; });
-  $('#aEstAdd', el).onclick = () => { commit(() => { camp.estiercoles = camp.estiercoles || []; camp.estiercoles.push({ analId: ests[0].id, dosis: 0, anio: 1 }); }, { render: false }); renderDetalleSoloCuerpo(); };
-  $('#aEstN', el).onclick = () => editarAnalitica({ tipo: 'estiercol', v: { tipo: CALC.TABLAS.estiercol[0].tipo }, u: {} }, p);
+  $('#aEstAdd', el).onclick = () => anadirEstiercol(p, camp);
+  $('#aEstN', el).onclick = () => editarAnalitica({ tipo: 'estiercol', origen: 'ganadero', v: { tipo: (CALC.TABLAS.estiercol.find((t) => /oveja/i.test(t.tipo)) || CALC.TABLAS.estiercol[0]).tipo }, u: {} }, p);
 }
 
 /* Datos de recepción de un estiércol para el Registro 5-B (Orden 30/11/2026, anexo IV) */
