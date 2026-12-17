@@ -39,7 +39,7 @@
     },
     estiercol: [ // Tabla 4. Riqueza de N (% s.m.s.) y % de N orgánico mineralizado años 1-3
       { tipo: 'Estiércol bovino', n: [1, 2], min: [50, 30, 20], ref: { ms: 46.6, p2o5: 0.89, k2o: 3.03, fuente: 'Lab. Agroambiental DGA (terneros)' } },
-      { tipo: 'Estiércol de oveja y cabra', n: [2, 2.5], min: [45, 25, 30], ref: { ms: 67, p2o5: 2.5, k2o: 3.4, fuente: 'IVIA (ovino)' } },
+      { tipo: 'Estiércol de oveja y cabra', n: [2, 2.5], min: [45, 25, 30], ref: { ms: 50.6, p2o5: 0.82, k2o: 2.82, fuente: 'Lab. Agroambiental DGA (ovino)' } },
       { tipo: 'Estiércol porcino', n: [1.5, 2], min: [65, 20, 15] },
       { tipo: 'Purines de porcino', n: [0.4, 0.4], min: [75, 15, 10], humedo: true, ref: { p2o5: 0.385, k2o: 0.642, fuente: 'Lab. Agroambiental DGA (sobre materia húmeda)' } },
       { tipo: 'Gallinaza', n: [2, 5], min: [70, 15, 15], ref: { ms: 32.6, p2o5: 3.51, k2o: 3.16, fuente: 'Lab. Agroambiental DGA (gallinaza húmeda)' } },

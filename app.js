@@ -2,7 +2,7 @@
 /* Planes de abonado · FG Agro — app de escritorio (Edge o Chrome en Windows).
    Fase 1: planes (fincas), analíticas compartidas, riego y balance de N con PDF estimado y cerrado.
    Los datos viven en OneDrive (carpeta «_App planes de abonado»), no en el código. */
-const APP_VERSION = '1.15.3';
+const APP_VERSION = '1.15.4';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2150,7 +2150,7 @@ function renderAjustes(v) {
       <h3 style="margin-top:14px">Estiércoles (tabla 4 y valores sin analítica)</h3>
       <p class="small muted">Sin analítica se usa el N máximo de la tabla 4. Materia seca, P₂O₅ y K₂O (% sobre materia seca) de bibliografía: escribe tu valor para cambiarlo; vacío = el de la fuente (en gris). Si la analítica o el boletín traen el dato, manda el suyo.</p>
       <div class="scroll-x"><table class="t small"><tr><th>Estiércol</th><th class="n">N % s.m.s.</th><th class="n">Año 1</th><th class="n">Año 2</th><th class="n">Año 3</th><th class="n">MS %</th><th class="n">P₂O₅ %</th><th class="n">K₂O %</th><th>Fuente</th></tr>${T.estiercol.map((e) => { const r = e.ref || {}, o = (db.config.estRef || {})[e.tipo] || {}; const inp = (k) => (k === 'ms' && e.humedo ? '<span class="muted">húmedo</span>' : `<input class="cell" style="width:64px" data-estref="${esc(e.tipo)}|${k}" value="${fmtIn(o[k])}" placeholder="${r[k] != null ? fmtIn(r[k]) : '–'}">`); return `<tr><td>${e.tipo}</td><td class="n" style="white-space:nowrap">${fmtIn(e.n[0])}-${fmtIn(e.n[1])}</td>${e.min.map((x) => `<td class="n" style="white-space:nowrap">${x} %</td>`).join('')}<td class="w">${inp('ms')}</td><td class="w">${inp('p2o5')}</td><td class="w">${inp('k2o')}</td><td class="small muted">${esc(Object.keys(o).some((k) => o[k] != null) ? 'Tu valor' + (r.fuente ? ' (fuente: ' + r.fuente + ')' : '') : r.fuente || 'Sin referencia: P y K a 0')}</td></tr>`; }).join('')}</table></div>
-      <p class="small muted">Fuentes: IVIA = F. Pomares (IVIA), en Cajamar, boletín huerto nº 56; Lab. Agroambiental DGA = J. Betrán, «Fertilización orgánica», CITA Aragón, 2024. Valores sobre materia seca calculados de los datos sobre fresco.</p>
+      <p class="small muted">Fuentes: IVIA = F. Pomares (IVIA), en Cajamar, boletín huerto nº 56; Lab. Agroambiental DGA = J. Betrán, «Fertilización orgánica», CITA Aragón, 2024 (ovino: media de la Información Técnica nº 268 del Gobierno de Aragón, 2018, que cuadra con INTIA Navarra 2013 y CSIC 2012; el IVIA daba 67 % de MS y 2,5 % de P₂O₅). Valores sobre materia seca calculados de los datos sobre fresco.</p>
       <table class="t small" style="margin-top:8px"><tr><th>Extracción · tabla 5</th><th class="n">kg N/t</th></tr>${T.extraccion.map((e) => `<tr><td>${e.cultivo}</td><td class="n">${fmtIn(e.r[0])}-${fmtIn(e.r[1])}</td></tr>`).join('')}</table></div>
   </div></div>`;
   $('#aEq').onchange = (e) => { local.equipo = e.target.value.trim(); ALM.kvSet('equipo', local.equipo); renderEstado(); };
