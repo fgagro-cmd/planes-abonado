@@ -2,7 +2,7 @@
 /* Planes de abonado · FG Agro — app de escritorio (Edge o Chrome en Windows).
    Fase 1: planes (fincas), analíticas compartidas, riego y balance de N con PDF estimado y cerrado.
    Los datos viven en OneDrive (carpeta «_App planes de abonado»), no en el código. */
-const APP_VERSION = '1.15.0';
+const APP_VERSION = '1.15.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2099,15 +2099,17 @@ function renderAjustes(v) {
       <label class="fld"><span>Agua: máx. años</span><input data-cfga="agua" value="${fmtIn(c.antiguedad.agua)}"></label>
       <label class="fld"><span>Estiércol: máx. años</span><input data-cfga="estiercol" value="${fmtIn(c.antiguedad.estiercol)}"></label></div>
       <p class="small muted">Antigüedad máxima para avisar de una analítica vieja. Pon las que exija el programa de actuación que apliques.</p></div>
-    <div class="card"><h3>Tablas de la pestaña 1 (se usa el valor medio)</h3>
-      <table class="t small"><tr><th>fA · NO3 suelo</th><th class="n">%</th></tr><tr><td>0-40 mg/kg</td><td class="n">10-15</td></tr><tr><td>&gt; 40 mg/kg</td><td class="n">15-20</td></tr><tr><td>&gt; 100 mg/kg en Campo de Cartagena</td><td class="n">40</td></tr></table>
-      <table class="t small" style="margin-top:8px"><tr><th>fB · leñosos</th><th class="n">1 línea</th><th class="n">2 líneas</th></tr><tr><td>Filas &lt; 5 m</td><td class="n">0,20-0,25</td><td class="n">0,40-0,50</td></tr><tr><td>Filas ≥ 5 m</td><td class="n">0,12-0,17</td><td class="n">0,24-0,34</td></tr></table>
-      <table class="t small" style="margin-top:8px"><tr><th>Humus · MO %</th>${T.mo.puntos.map((x) => `<th class="n">${fmtIn(x)}</th>`).join('')}</tr>${['Arenoso', 'Franco', 'Arcilloso'].map((t) => `<tr><td>${t}</td>${T.mo[t].map((r) => `<td class="n">${r[0]}-${r[1]}</td>`).join('')}</tr>`).join('')}</table>
+    <div class="card"><h3>Tablas del balance de N (Orden de 30/11/2026, anexo I)</h3>
+      <p class="small muted">Las que usa el cálculo. Si la tabla da un rango, se toma el valor medio.</p>
+      <table class="t small"><tr><th>fA · tabla 2 · NO3 del suelo</th><th class="n">%</th></tr>${T.fA.map((f) => `<tr><td>${esc(f.txt)}</td><td class="n">${f.r[0] === f.r[1] ? fmtIn(f.r[0]) : fmtIn(f.r[0]) + '-' + fmtIn(f.r[1])}</td></tr>`).join('')}</table>
+      <table class="t small" style="margin-top:8px"><tr><th>fB · tabla 3 · leñosos</th><th class="n">1 línea</th><th class="n">2 líneas</th></tr>${[['menos5', 'Filas ≤ 5 m'], ['mas5', 'Filas &gt; 5 m']].map(([k, t]) => `<tr><td>${t}</td>${[1, 2].map((l) => `<td class="n" style="white-space:nowrap">${fmtIn(T.fB.lenosos[k][l][0])}-${fmtIn(T.fB.lenosos[k][l][1])}</td>`).join('')}</tr>`).join('')}<tr><td>Resto de cultivos</td><td class="n" colspan="2">${fmtIn(T.fB.resto)}</td></tr></table>
+      <table class="t small" style="margin-top:8px"><tr><th>Humus · tabla 6 · MO %</th>${T.mo.puntos.map((x) => `<th class="n">${fmtIn(x)}</th>`).join('')}${T.mo.mas3 ? '<th class="n">&gt; 3</th>' : ''}</tr>${['Arenoso', 'Franco', 'Arcilloso'].map((t) => `<tr><td>${t}</td>${T.mo[t].map((r) => `<td class="n" style="white-space:nowrap">${r[0]}-${r[1]}</td>`).join('')}${T.mo.mas3 ? `<td class="n" style="white-space:nowrap">${T.mo.mas3[t][0]}-${T.mo.mas3[t][1]}</td>` : ''}</tr>`).join('')}</table>
+      <p class="small muted">Humus en kg N/ha y año; entre dos columnas se interpola.</p>
       <h3 style="margin-top:14px">Estiércoles (tabla 4 y valores sin analítica)</h3>
       <p class="small muted">Sin analítica se usa el N máximo de la tabla 4. Materia seca, P₂O₅ y K₂O (% sobre materia seca) de bibliografía: escribe tu valor para cambiarlo; vacío = el de la fuente (en gris). Si la analítica o el boletín traen el dato, manda el suyo.</p>
       <div class="scroll-x"><table class="t small"><tr><th>Estiércol</th><th class="n">N % s.m.s.</th><th class="n">Año 1</th><th class="n">Año 2</th><th class="n">Año 3</th><th class="n">MS %</th><th class="n">P₂O₅ %</th><th class="n">K₂O %</th><th>Fuente</th></tr>${T.estiercol.map((e) => { const r = e.ref || {}, o = (db.config.estRef || {})[e.tipo] || {}; const inp = (k) => (k === 'ms' && e.humedo ? '<span class="muted">húmedo</span>' : `<input class="cell" style="width:64px" data-estref="${esc(e.tipo)}|${k}" value="${fmtIn(o[k])}" placeholder="${r[k] != null ? fmtIn(r[k]) : '–'}">`); return `<tr><td>${e.tipo}</td><td class="n" style="white-space:nowrap">${fmtIn(e.n[0])}-${fmtIn(e.n[1])}</td>${e.min.map((x) => `<td class="n" style="white-space:nowrap">${x} %</td>`).join('')}<td class="w">${inp('ms')}</td><td class="w">${inp('p2o5')}</td><td class="w">${inp('k2o')}</td><td class="small muted">${esc(Object.keys(o).some((k) => o[k] != null) ? 'Tu valor' + (r.fuente ? ' (fuente: ' + r.fuente + ')' : '') : r.fuente || 'Sin referencia: P y K a 0')}</td></tr>`; }).join('')}</table></div>
       <p class="small muted">Fuentes: IVIA = F. Pomares (IVIA), en Cajamar, boletín huerto nº 56; Lab. Agroambiental DGA = J. Betrán, «Fertilización orgánica», CITA Aragón, 2024. Valores sobre materia seca calculados de los datos sobre fresco.</p>
-      <table class="t small" style="margin-top:8px"><tr><th>Extracción</th><th class="n">kg N/t</th></tr>${T.extraccion.map((e) => `<tr><td>${e.cultivo}</td><td class="n">${fmtIn(e.r[0])}-${fmtIn(e.r[1])}</td></tr>`).join('')}</table></div>
+      <table class="t small" style="margin-top:8px"><tr><th>Extracción · tabla 5</th><th class="n">kg N/t</th></tr>${T.extraccion.map((e) => `<tr><td>${e.cultivo}</td><td class="n">${fmtIn(e.r[0])}-${fmtIn(e.r[1])}</td></tr>`).join('')}</table></div>
   </div></div>`;
   $('#aEq').onchange = (e) => { local.equipo = e.target.value.trim(); ALM.kvSet('equipo', local.equipo); renderEstado(); };
   $('#aRec').onclick = async () => { if (dirty && !confirm('Tienes cambios sin subir. ¿Recargar igualmente y perderlos?')) return; try { await recargar(); toast('Datos recargados de Drive'); } catch (e) { toast(e.message || String(e), true); } };
