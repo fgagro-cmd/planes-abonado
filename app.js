@@ -2,7 +2,7 @@
 /* Planes de abonado · FG Agro — app de escritorio (Edge o Chrome en Windows).
    Fase 1: planes (fincas), analíticas compartidas, riego y balance de N con PDF estimado y cerrado.
    Los datos viven en OneDrive (carpeta «_App planes de abonado»), no en el código. */
-const APP_VERSION = '1.14.0';
+const APP_VERSION = '1.15.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -38,7 +38,7 @@ const TEXTO_PIE = 'Este programa de cálculo ha sido diseñado íntegramente par
 function dbVacia() {
   return {
     version: 1, creado: new Date().toISOString(), guardado: null,
-    config: { eto: CALC.ETO_MULA.slice(), kc: structuredClone(CALC.KC), antiguedad: { ...CALC.TABLAS.antiguedad }, limiteNOrganico: CALC.TABLAS.limiteNOrganico, autor: 'Francis Gabarrón · Gestión Agrícola', mx: { url: '', clave: '' }, pie: { texto: TEXTO_PIE, telefono: '', email: '' }, planAnual: { aplicacion: '', medidas: '' }, guia: structuredClone(GUIA.AJUSTES), rd: { precipitacion: '', lluvia: '', asesor: '', registro: '', objetivoMO: '', prohibiciones: '', almacenamiento: '', proteccion: '', asesoramiento: '', cuaderno: '' } },
+    config: { eto: CALC.ETO_MULA.slice(), kc: structuredClone(CALC.KC), antiguedad: { ...CALC.TABLAS.antiguedad }, limiteNOrganico: CALC.TABLAS.limiteNOrganico, autor: 'Francis Gabarrón · Gestión Agrícola', mx: { url: '', clave: '' }, pie: { texto: TEXTO_PIE, telefono: '', email: '' }, planAnual: { aplicacion: '', medidas: '' }, estRef: {}, guia: structuredClone(GUIA.AJUSTES), rd: { precipitacion: '', lluvia: '', asesor: '', registro: '', objetivoMO: '', prohibiciones: '', almacenamiento: '', proteccion: '', asesoramiento: '', cuaderno: '' } },
     planes: [], analiticas: [], textos: {}, titulares: {}, programas: []
   };
 }
@@ -51,6 +51,7 @@ function migrar(d) {
   d.config.pie = { ...v.config.pie, ...(d.config.pie || {}) };
   d.config.planAnual = { ...v.config.planAnual, ...(d.config.planAnual || {}) };
   d.config.rd = { ...v.config.rd, ...(d.config.rd || {}) };
+  d.config.estRef = d.config.estRef || {};
   const g = d.config.guia || {};
   d.config.guia = { ...v.config.guia, ...g, plena: { ...v.config.guia.plena, ...(g.plena || {}) } };
   d.textos = d.textos || {}; d.titulares = d.titulares || {}; d.programas = d.programas || []; d.lluvias = d.lluvias || [];
@@ -61,7 +62,7 @@ function migrar(d) {
 }
 let ixCache = { ref: null, ix: null };
 function ixProd() { if (!db) return FERT.indice([]); if (ixCache.ref !== db.productos || ixCache.n !== db.productos.length) ixCache = { ref: db.productos, n: db.productos.length, ix: FERT.indice(db.productos) }; return ixCache.ix; }
-const cfg = () => ({ ufDe: (p, c) => FERT.ufCampana(p, c, ixProd()), guia: guiaDe, eto: db.config.eto, kc: db.config.kc, tablas: { ...CALC.TABLAS, antiguedad: db.config.antiguedad, limiteNOrganico: +db.config.limiteNOrganico || 170, plantonHasta: (db.config.guia || {}).plantonHasta }, activo: (p) => !planDeBaja(p) && activoEnCamp(p, ui.camp) });
+const cfg = () => ({ ufDe: (p, c) => FERT.ufCampana(p, c, ixProd()), guia: guiaDe, eto: db.config.eto, kc: db.config.kc, tablas: { ...CALC.TABLAS, estiercol: CALC.TABLAS.estiercol.map((t) => ({ ...t, ref: { ...(t.ref || {}), ...((db.config.estRef || {})[t.tipo] || {}) } })), antiguedad: db.config.antiguedad, limiteNOrganico: +db.config.limiteNOrganico || 170, plantonHasta: (db.config.guia || {}).plantonHasta }, activo: (p) => !planDeBaja(p) && activoEnCamp(p, ui.camp) });
 /* Necesidades de la guía MAPA para la campaña camp de un plan (guia.js) */
 function guiaDe(p, camp) {
   const key = Object.keys(p.campanas || {}).find((k) => p.campanas[k] === camp) || ui.camp;
@@ -702,13 +703,13 @@ function tabAnaliticas(el, p, camp) {
     <div><h3>Agua de riego</h3><div class="row"><select class="cell izq" id="aAgua" style="flex:1">${opcionesAnal('agua', p.analAgua)}</select>
       ${w ? '<button class="btn peq" id="aAguaEd">Editar</button>' : ''}<button class="btn peq" id="aAguaN">+ Nueva</button></div>${resumenAgua(w)}</div></div>
     <h3 style="margin-top:20px">Estiércoles y enmiendas orgánicas · campaña ${esc(ui.camp)}</h3>
-    ${camp ? `<p class="small muted">Restan N, P, K, Ca y Mg siempre, sea o no zona vulnerable. El año de aplicación marca el % de N que se mineraliza (tabla 4).</p>
-    <table class="t"><tr><th>Analítica de estiércol</th><th class="n">Dosis (kg/ha)</th><th>Año</th><th>Fecha de aplicación</th><th class="n">N total (kg/ha)</th><th class="n">N mineralizado</th><th></th></tr>
-    ${(camp.estiercoles || []).map((e, i) => { const b = CALC.balanceN(p, { ...camp, estiercoles: [e] }, analDePlan(p), 'estimado', cfg()).est[0] || {}; return `<tr><td><select class="cell izq" data-est="${i}" data-c="analId">${ests.map((a) => `<option value="${a.id}" ${a.id === e.analId ? 'selected' : ''}>${esc(a.nombre)} · ${esc((a.v && a.v.tipo) || '')} · ${fechaEs(a.fecha)}</option>`).join('')}</select></td>
+    ${camp ? `<p class="small muted">Restan N, P, K, Ca y Mg siempre, sea o no zona vulnerable. El año de aplicación marca el % de N que se mineraliza (tabla 4). Sin analítica: N con el máximo de la tabla 4 y materia seca, P y K de bibliografía (Ajustes). P₂O₅ y K₂O en kg/ha.</p>
+    <table class="t"><tr><th>Analítica de estiércol</th><th class="n">Dosis (kg/ha)</th><th>Año</th><th>Fecha de aplicación</th><th class="n">N total (kg/ha)</th><th class="n">N mineralizado</th><th class="n">P₂O₅</th><th class="n">K₂O</th><th></th></tr>
+    ${(camp.estiercoles || []).map((e, i) => { const b = CALC.balanceN(p, { ...camp, estiercoles: [e] }, analDePlan(p), 'estimado', cfg()).est[0] || {}; return `<tr><td><select class="cell izq" data-est="${i}" data-c="analId">${ests.map((a) => `<option value="${a.id}" ${a.id === e.analId ? 'selected' : ''}>${esc(a.nombre)} · ${esc((a.v && a.v.tipo) || '')} · ${a.origen === 'tabla' ? 'SIN ANALÍTICA' : fechaEs(a.fecha)}</option>`).join('')}</select>${b.sinAnalitica ? '<div class="small muted">Sin analítica: tabla 4 (N máx.) y bibliografía</div>' : ''}</td>
       <td class="w"><input class="cell" data-est="${i}" data-c="dosis" value="${fmtIn(e.dosis)}"></td>
       <td><select class="cell izq" data-est="${i}" data-c="anio">${[1, 2, 3].map((n) => `<option value="${n}" ${+e.anio === n ? 'selected' : ''}>${n}º año</option>`).join('')}</select></td>
       <td><input type="date" class="cell izq" data-est="${i}" data-c="fecha" value="${esc(e.fecha || '')}" style="width:auto"></td>
-      <td class="n">${fmt(b.nTotal, 1)}</td><td class="n">${fmt(b.nMin, 1)}</td><td><div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn peq" data-est5b="${i}" title="Datos de la recepción para el Registro 5-B">Recepción${e.doc || e.rega ? ' ✓' : ''}</button><button class="btn peq rojo" data-estdel="${i}">Quitar</button></div></td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">No se aplica estiércol esta campaña.</td></tr>'}
+      <td class="n">${fmt(b.nTotal, 1)}</td><td class="n">${fmt(b.nMin, 1)}</td><td class="n">${fmt(b.p2o5, 1)}</td><td class="n">${fmt(b.k2o, 1)}</td><td><div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn peq" data-est5b="${i}" title="Datos de la recepción para el Registro 5-B">Recepción${e.doc || e.rega ? ' ✓' : ''}</button><button class="btn peq rojo" data-estdel="${i}">Quitar</button></div></td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">No se aplica estiércol esta campaña.</td></tr>'}
     </table><div class="row" style="margin-top:8px"><button class="btn peq" id="aEstAdd" ${ests.length ? '' : 'disabled'}>+ Añadir estiércol</button><button class="btn peq" id="aEstN">+ Nueva analítica de estiércol</button></div>` : '<p class="muted">Crea antes la campaña.</p>'}`;
   $('#aSuelo', el).onchange = (e) => { commit(() => { p.analSuelo = e.target.value || null; }, { render: false }); renderDetalleSoloCuerpo(); };
   $('#aAgua', el).onchange = (e) => { commit(() => { p.analAgua = e.target.value || null; }, { render: false }); renderDetalleSoloCuerpo(); };
@@ -772,8 +773,9 @@ function editarAnalitica(a, paraPlan = null) {
       ${f('Boro B (mg/L)', 'b', v.b)}</div>`;
   } else {
     campos = `<div class="grid4"><label class="fld" style="grid-column:span 2"><span>Tipo (tabla 4)</span><select data-avt="tipo">${CALC.TABLAS.estiercol.map((t) => `<option ${CALC.norm(t.tipo) === CALC.norm(v.tipo) ? 'selected' : ''}>${t.tipo}</option>`).join('')}</select></label>
-      ${f('Materia seca (%)', 'ms', v.ms, 'placeholder="60 si no hay dato"')}${f('Nitrógeno total (% s.m.s.)', 'n', v.n, 'placeholder="riqueza de la tabla 4"')}
-      ${f('P2O5 (% s.m.s.)', 'p2o5', v.p2o5)}${f('K2O (% s.m.s.)', 'k2o', v.k2o)}${f('CaO (% s.m.s.)', 'cao', v.cao)}${f('MgO (% s.m.s.)', 'mgo', v.mgo)}</div>`;
+      ${f('Materia seca (%)', 'ms', v.ms, 'placeholder="vacío = bibliografía"')}${f('Nitrógeno total (% s.m.s.)', 'n', v.n, 'placeholder="vacío = máximo tabla 4"')}
+      ${f('P2O5 (% s.m.s.)', 'p2o5', v.p2o5, 'placeholder="vacío = bibliografía"')}${f('K2O (% s.m.s.)', 'k2o', v.k2o, 'placeholder="vacío = bibliografía"')}${f('CaO (% s.m.s.)', 'cao', v.cao)}${f('MgO (% s.m.s.)', 'mgo', v.mgo)}</div>
+      <p class="small muted" style="margin-top:8px" id="aEstRef"></p>`;
   }
   // Planes que la usan (suelo y agua): se puede enlazar a varios a la vez (agua de una comunidad de regantes)
   let enlaces = '';
@@ -793,8 +795,9 @@ function editarAnalitica(a, paraPlan = null) {
       <label class="fld" style="grid-column:span 2"><span>Nombre ${a.tipo === 'agua' ? '(p. ej. comunidad de regantes)' : ''}</span><input data-am="nombre" value="${esc(a.nombre || '')}"></label>
       <label class="fld"><span>Fecha</span><input type="date" data-am="fecha" value="${esc(a.fecha || '')}"></label>
       <label class="fld"><span>Referencia</span><input data-am="ref" value="${esc(a.ref || '')}"></label>
+      ${a.tipo === 'estiercol' ? `<label class="fld"><span>Origen de los datos</span><select data-am="origen"><option value="" ${!a.origen ? 'selected' : ''}>Analítica de laboratorio</option><option value="ganadero" ${a.origen === 'ganadero' ? 'selected' : ''}>Boletín del ganadero</option><option value="tabla" ${a.origen === 'tabla' ? 'selected' : ''}>Sin analítica (tabla 4 y bibliografía)</option></select></label>` : ''}
       ${a.tipo === 'suelo' ? `<label class="fld"><span>Origen de los datos</span><select data-am="origen"><option value="" ${a.origen !== 'cartografia' ? 'selected' : ''}>Analítica de laboratorio</option><option value="cartografia" ${a.origen === 'cartografia' ? 'selected' : ''}>Cartografía de suelos (IMIDA)</option></select></label>` : ''}
-      <label class="fld" style="grid-column:span ${a.tipo === 'suelo' ? 1 : 2}"><span>Laboratorio</span><input data-am="lab" value="${esc(a.lab || '')}"></label>
+      <label class="fld" style="grid-column:span ${a.tipo === 'agua' ? 2 : 1}"><span>${a.tipo === 'estiercol' ? 'Laboratorio o ganadero' : 'Laboratorio'}</span><input data-am="lab" value="${esc(a.lab || '')}"></label>
       <label class="fld" style="grid-column:span 2"><span>Notas</span><input data-am="notas" value="${esc(a.notas || '')}"></label>
       ${a.tipo !== 'estiercol' ? `<label class="fld" style="grid-column:span 2"><span>Recinto SIGPAC o UTM de la muestra</span><input data-am="sigpac" value="${esc(a.sigpac || '')}" placeholder="p. ej. 30:29:0:0:12:45:1 o X 630500 Y 4210300"></label>` : ''}
     </div><div style="margin-top:12px">${campos}</div>
@@ -813,6 +816,14 @@ function editarAnalitica(a, paraPlan = null) {
     };
     $$('[data-av]', m).forEach((i) => i.addEventListener('input', () => vivo(false)));
     vivo(true);
+  }
+  if (a.tipo === 'estiercol') {
+    const refTxt = () => {
+      const t = cfg().tablas.estiercol.find((x) => CALC.norm(x.tipo) === CALC.norm($('[data-avt="tipo"]', m).value)) || {}, r = t.ref || {};
+      $('#aEstRef', m).textContent = `Casillas vacías: N ${fmtIn(t.n ? t.n[1] : '')} % s.m.s. (máximo de la tabla 4)` + (t.humedo ? '; sobre materia húmeda' : `; materia seca ${r.ms != null ? fmtIn(r.ms) + ' %' : fmtIn(CALC.TABLAS.msDefecto) + ' % (sin referencia)'}`) +
+        `; P2O5 ${r.p2o5 != null ? fmtIn(r.p2o5) + ' %' : '0 (sin referencia)'}; K2O ${r.k2o != null ? fmtIn(r.k2o) + ' %' : '0 (sin referencia)'}${r.fuente ? '. Fuente: ' + r.fuente : ''}. Se cambian en Ajustes.`;
+    };
+    $('[data-avt="tipo"]', m).addEventListener('change', refTxt); refTxt();
   }
   $('#mOk', m).onclick = () => {
     const obj = nueva ? { id: uid('a'), tipo: a.tipo, v: {}, u: {} } : a;
@@ -1392,6 +1403,7 @@ function analiticasInforme(p, camp) {
   const nom = { suelo: 'suelo', agua: 'agua', estiercol: 'estiércol' };
   const revisar = (tipo, a) => {
     const max = CALC.maxAntiguedad(p, tipo, cfg().tablas);
+    if (tipo === 'estiercol' && a && (a.origen === 'tabla' || CALC.num((a.v || {}).n) == null)) { recs.push({ titulo: 'Recomendación: pedir la composición del estiércol', texto: `Hemos calculado el estiércol con valores de tabla, no con su analítica. Pide al ganadero el boletín con su composición. ${porque[tipo]}` }); return; }
     if (a && a.origen === 'cartografia') { recs.push({ titulo: `Recomendación: hacer una analítica de ${nom[tipo]}`, texto: `Los datos de ${nom[tipo]} de esta finca son de la cartografía oficial de suelos, no de una analítica. ${porque[tipo]}` }); return; }
     if (!a || a.plantilla || !a.fecha) { recs.push({ titulo: `Recomendación: hacer una analítica de ${nom[tipo]}`, texto: `No tenemos una analítica de ${nom[tipo]} de esta finca. ${porque[tipo]}` }); return; }
     const e = CALC.edadAnios(a.fecha);
@@ -2091,7 +2103,10 @@ function renderAjustes(v) {
       <table class="t small"><tr><th>fA · NO3 suelo</th><th class="n">%</th></tr><tr><td>0-40 mg/kg</td><td class="n">10-15</td></tr><tr><td>&gt; 40 mg/kg</td><td class="n">15-20</td></tr><tr><td>&gt; 100 mg/kg en Campo de Cartagena</td><td class="n">40</td></tr></table>
       <table class="t small" style="margin-top:8px"><tr><th>fB · leñosos</th><th class="n">1 línea</th><th class="n">2 líneas</th></tr><tr><td>Filas &lt; 5 m</td><td class="n">0,20-0,25</td><td class="n">0,40-0,50</td></tr><tr><td>Filas ≥ 5 m</td><td class="n">0,12-0,17</td><td class="n">0,24-0,34</td></tr></table>
       <table class="t small" style="margin-top:8px"><tr><th>Humus · MO %</th>${T.mo.puntos.map((x) => `<th class="n">${fmtIn(x)}</th>`).join('')}</tr>${['Arenoso', 'Franco', 'Arcilloso'].map((t) => `<tr><td>${t}</td>${T.mo[t].map((r) => `<td class="n">${r[0]}-${r[1]}</td>`).join('')}</tr>`).join('')}</table>
-      <table class="t small" style="margin-top:8px"><tr><th>Estiércol</th><th class="n">N % s.m.s.</th><th class="n">Año 1</th><th class="n">Año 2</th><th class="n">Año 3</th></tr>${T.estiercol.map((e) => `<tr><td>${e.tipo}</td><td class="n">${fmtIn(e.n[0])}-${fmtIn(e.n[1])}</td>${e.min.map((x) => `<td class="n">${x} %</td>`).join('')}</tr>`).join('')}</table>
+      <h3 style="margin-top:14px">Estiércoles (tabla 4 y valores sin analítica)</h3>
+      <p class="small muted">Sin analítica se usa el N máximo de la tabla 4. Materia seca, P₂O₅ y K₂O (% sobre materia seca) de bibliografía: escribe tu valor para cambiarlo; vacío = el de la fuente (en gris). Si la analítica o el boletín traen el dato, manda el suyo.</p>
+      <div class="scroll-x"><table class="t small"><tr><th>Estiércol</th><th class="n">N % s.m.s.</th><th class="n">Año 1</th><th class="n">Año 2</th><th class="n">Año 3</th><th class="n">MS %</th><th class="n">P₂O₅ %</th><th class="n">K₂O %</th><th>Fuente</th></tr>${T.estiercol.map((e) => { const r = e.ref || {}, o = (db.config.estRef || {})[e.tipo] || {}; const inp = (k) => (k === 'ms' && e.humedo ? '<span class="muted">húmedo</span>' : `<input class="cell" style="width:64px" data-estref="${esc(e.tipo)}|${k}" value="${fmtIn(o[k])}" placeholder="${r[k] != null ? fmtIn(r[k]) : '–'}">`); return `<tr><td>${e.tipo}</td><td class="n" style="white-space:nowrap">${fmtIn(e.n[0])}-${fmtIn(e.n[1])}</td>${e.min.map((x) => `<td class="n" style="white-space:nowrap">${x} %</td>`).join('')}<td class="w">${inp('ms')}</td><td class="w">${inp('p2o5')}</td><td class="w">${inp('k2o')}</td><td class="small muted">${esc(Object.keys(o).some((k) => o[k] != null) ? 'Tu valor' + (r.fuente ? ' (fuente: ' + r.fuente + ')' : '') : r.fuente || 'Sin referencia: P y K a 0')}</td></tr>`; }).join('')}</table></div>
+      <p class="small muted">Fuentes: IVIA = F. Pomares (IVIA), en Cajamar, boletín huerto nº 56; Lab. Agroambiental DGA = J. Betrán, «Fertilización orgánica», CITA Aragón, 2024. Valores sobre materia seca calculados de los datos sobre fresco.</p>
       <table class="t small" style="margin-top:8px"><tr><th>Extracción</th><th class="n">kg N/t</th></tr>${T.extraccion.map((e) => `<tr><td>${e.cultivo}</td><td class="n">${fmtIn(e.r[0])}-${fmtIn(e.r[1])}</td></tr>`).join('')}</table></div>
   </div></div>`;
   $('#aEq').onchange = (e) => { local.equipo = e.target.value.trim(); ALM.kvSet('equipo', local.equipo); renderEstado(); };
@@ -2139,6 +2154,7 @@ function renderAjustes(v) {
   $$('[data-eto]', v).forEach((i) => i.onchange = () => commit((d) => { d.config.eto[+i.dataset.eto] = CALC.num(i.value) ?? 0; }, { render: false }));
   $$('[data-kcg]', v).forEach((i) => i.onchange = () => commit((d) => { const [g, k] = i.dataset.kcg.split('.'); d.config.kc[g] = (d.config.kc[g] || CALC.KC[g]).slice(); d.config.kc[g][+k] = CALC.num(i.value) ?? 0; }, { render: false }));
   $$('[data-cfg]', v).forEach((i) => i.onchange = () => commit((d) => { d.config[i.dataset.cfg] = CALC.num(i.value); }, { render: false }));
+  $$('[data-estref]', v).forEach((i) => i.onchange = () => commit((d) => { const [t, k] = i.dataset.estref.split('|'); d.config.estRef = d.config.estRef || {}; const o = d.config.estRef[t] = d.config.estRef[t] || {}; const x = CALC.num(i.value); if (x == null) delete o[k]; else o[k] = x; if (!Object.keys(o).length) delete d.config.estRef[t]; }, { render: false }));
   $$('[data-cfga]', v).forEach((i) => i.onchange = () => commit((d) => { d.config.antiguedad[i.dataset.cfga] = CALC.num(i.value); }, { render: false }));
 }
 

@@ -398,7 +398,12 @@ function datosHojaRD(p, campKey, n) {
   const rec = [0, 1, 2].map((j) => nc.objetivo[j]);
   const lim = [rec[0] != null ? rec[0] * 1.2 : null, rec[1] != null ? rec[1] * 5 * 1.3 : null, rec[2] != null ? rec[2] * 5 * 1.2 : null];
   if (b.planton) lim[0] = b.planton.lim;
-  const verif = ['N', 'P₂O₅', 'K₂O'].map((nu, j) => ({ nu, rec: rec[j], lim: lim[j], txtLim: j === 0 ? 'necesidad + 20 %' : `5 años + ${j === 1 ? 30 : 20} %`, aport: anual[j], ok: lim[j] == null ? null : anual[j] <= lim[j] + 0.05 }));
+  // P2O5 y K2O: necesidad total del cultivo frente a fertilizantes + estiércol de este año + agua de riego
+  const est1 = b.est.filter((e) => e.anio === 1), estPK = [0, est1.reduce((t, e) => t + e.p2o5, 0), est1.reduce((t, e) => t + e.k2o, 0)];
+  const recV = [rec[0], nc.teor[1], nc.teor[2]];
+  for (const j of [1, 2]) lim[j] = recV[j] != null ? recV[j] * 5 * (j === 1 ? 1.3 : 1.2) : null;
+  const aportV = [anual[0], anual[1] + estPK[1] + (nc.agua[1] || 0), anual[2] + estPK[2] + (nc.agua[2] || 0)];
+  const verif = ['N', 'P₂O₅', 'K₂O'].map((nu, j) => ({ nu, rec: recV[j], lim: lim[j], txtLim: j === 0 ? 'necesidad + 20 %' : `5 años + ${j === 1 ? 30 : 20} %`, aport: aportV[j], ok: lim[j] == null ? null : aportV[j] <= lim[j] + 0.05 }));
   if (b.planton) Object.assign(verif[0], { menor: true, txtLim: 'plantón', ok: anual[0] < b.planton.lim - 0.05 });
   if (p.vulnerable) { const lo = +db.config.limiteNOrganico || 170; verif.push({ nu: 'N orgánico', rec: null, lim: lo, txtLim: 'zona vulnerable', aport: b.nOrgTotal, ok: b.nOrgTotal <= lo + 0.05 }); }
   const nombreHoja = `Hoja ${n}: ${p.cultivo || p.tipoCultivo || 'cultivo'}${p.finca ? ' · ' + p.finca : ''}`;
@@ -408,7 +413,7 @@ function datosHojaRD(p, campKey, n) {
     suelo: { origen: s ? (esCarto(s) ? `Cartografía de suelos${s.ref ? ' (' + s.ref + ')' : ''}` : `Analítica ${fechaEs(s.fecha)}${s.ref ? ' · ' + s.ref : ''}`) : 'Sin datos', carto: esCarto(s), mo: sv.mo, ph: sv.ph, ce: sv.ce, ntotal: sv.ntotal, no3: sv.no3, p2o5: sv.p != null ? sv.p * P_A_P2O5 : null, k2o: sv.k != null ? ((s.u || {}).k === 'meq/100 g' ? sv.k * 391 : sv.k) * K_A_K2O : null, caliza: sv.caliza, textura: sv.textura || p.textura || '' },
     agua: { nombre: w ? (w.nombre || 'Analítica de agua') + (w.fecha ? ' · ' + fechaEs(w.fecha) : '') : 'Sin analítica de agua', m3: b.dosisRiego, riegos: CALC.riego(p, camp, cfg()).filas.reduce((t, f) => t + (f.n || 0), 0), aporte: nc.agua.slice(0, 5) },
     balance: { S1: b.S1, E1: b.E1, E2: b.E2, E3: b.E3, E4: b.E4, aporte: b.aporte },
-    rec, anual, verif,
+    rec, anual, verif, estSinAnal: b.est.some((e) => e.sinAnalitica && e.dosis > 0),
     productos: [...prods.values()].sort((a, b2) => a.meses[0] - b2.meses[0] || a.nombre.localeCompare(b2.nombre, 'es')).map((x) => ({ ...x, total: x.dosis * sup, cuando: textoMeses(x.meses.slice()) })),
     totUP: anual.map((v) => v * sup), estKg, estMS, moKg: mo, recintos: (p.sigpac || []).map((r) => ({ ...r, cultivo: p.cultivo || p.tipoCultivo || '' }))
   };
@@ -453,7 +458,7 @@ function datosRD(cliente, planes, campKey) {
     rotacion: 'Cultivo leñoso permanente, sin rotación (Anexo III, parte I.1.b: el plan cubre los cálculos de un año).',
     precipitacion: c.precipitacion ? `${c.precipitacion} mm/año de media` : '', lluvia: rdTxt('lluvia'),
     metodo: RD_TXT.metodo, aplicacion: conf.aplicacion || TEXTO_APLICACION,
-    totUP: [0, 1, 2].map((j) => hojas.reduce((s, h) => s + h.totUP[j], 0)), estKg: hojas.reduce((s, h) => s + h.estKg, 0), estMS: hojas.reduce((s, h) => s + h.estMS, 0), moKg: hojas.reduce((s, h) => s + h.moKg, 0),
+    totUP: [0, 1, 2].map((j) => hojas.reduce((s, h) => s + h.totUP[j], 0)), estKg: hojas.reduce((s, h) => s + h.estKg, 0), estSinAnal: hojas.some((h) => h.estSinAnal), estMS: hojas.reduce((s, h) => s + h.estMS, 0), moKg: hojas.reduce((s, h) => s + h.moKg, 0),
     objetivoMO: rdTxt('objetivoMO'), medidas: conf.medidas || TEXTO_MEDIDAS, prohibiciones: rdTxt('prohibiciones') + textoVulnerable(planes), almacenamiento: rdTxt('almacenamiento'), proteccion: rdTxt('proteccion'), asesoramiento: rdTxt('asesoramiento'), cuaderno: rdTxt('cuaderno'),
     autor: c.asesor || db.config.autor || '', recintos: hojas.flatMap((h) => h.recintos.map((r) => ({ ...r, hoja: h.corto })))
   };

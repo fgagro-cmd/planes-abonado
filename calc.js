@@ -38,16 +38,17 @@
       mas3: { Arenoso: [85, 100], Franco: [65, 80], Arcilloso: [45, 70] }
     },
     estiercol: [ // Tabla 4. Riqueza de N (% s.m.s.) y % de N orgánico mineralizado años 1-3
-      { tipo: 'Estiércol bovino', n: [1, 2], min: [50, 30, 20] },
-      { tipo: 'Estiércol de oveja y cabra', n: [2, 2.5], min: [45, 25, 30] },
+      { tipo: 'Estiércol bovino', n: [1, 2], min: [50, 30, 20], ref: { ms: 46.6, p2o5: 0.89, k2o: 3.03, fuente: 'Lab. Agroambiental DGA (terneros)' } },
+      { tipo: 'Estiércol de oveja y cabra', n: [2, 2.5], min: [45, 25, 30], ref: { ms: 67, p2o5: 2.5, k2o: 3.4, fuente: 'IVIA (ovino)' } },
       { tipo: 'Estiércol porcino', n: [1.5, 2], min: [65, 20, 15] },
-      { tipo: 'Purines de porcino', n: [0.4, 0.4], min: [75, 15, 10], humedo: true },
-      { tipo: 'Gallinaza', n: [2, 5], min: [70, 15, 15] },
-      { tipo: 'Estiércol conejo', n: [1.5, 2], min: [60, 30, 10] },
+      { tipo: 'Purines de porcino', n: [0.4, 0.4], min: [75, 15, 10], humedo: true, ref: { p2o5: 0.385, k2o: 0.642, fuente: 'Lab. Agroambiental DGA (sobre materia húmeda)' } },
+      { tipo: 'Gallinaza', n: [2, 5], min: [70, 15, 15], ref: { ms: 32.6, p2o5: 3.51, k2o: 3.16, fuente: 'Lab. Agroambiental DGA (gallinaza húmeda)' } },
+      { tipo: 'Estiércol conejo', n: [1.5, 2], min: [60, 30, 10], ref: { ms: 27.5, p2o5: 1.98, k2o: 2.01, fuente: 'Lab. Agroambiental DGA' } },
       { tipo: 'Lodos depuradora', n: [2, 7], min: [35, 35, 30], lodo: true }, // ya no está en la tabla 4 de 2026; en ZV solo lodos tratados
-      { tipo: 'Compost sólidos urbanos', n: [1, 1.8], min: [40, 30, 30] }
+      { tipo: 'Compost sólidos urbanos', n: [1, 1.8], min: [40, 30, 30], ref: { ms: 57, p2o5: 1.1, k2o: 0.8, fuente: 'IVIA' } }
     ],
-    msDefecto: 60, // % de materia seca si no hay dato
+    // Sin analítica: N = máximo de la tabla 4 (decisión de Francis, 17/12/2026); MS, P2O5 y K2O de bibliografía (ref, % s.m.s., editables en Ajustes)
+    msDefecto: 60, // % de materia seca si no hay dato ni referencia
     // Orden de 30/11/2026, anexo I, tabla 1: meses (0 = enero) sin abonado nitrogenado
     exclusion: {
       CITRICOS: { meses: [10, 11, 0], txt: 'cítricos, de noviembre a enero, salvo variedades sin recolectar con prescripción técnica' },
@@ -256,13 +257,18 @@
       const a = anal.estiercoles && anal.estiercoles[e.analId];
       const v = (a && a.v) || {};
       const tipo = T.estiercol.find((t) => norm(t.tipo) === norm(v.tipo)) || null;
-      const ms = num(v.ms) ?? (tipo && tipo.humedo ? 100 : T.msDefecto);
-      const nPct = num(v.n) ?? (tipo ? medio(tipo.n) : 0);
+      const ref = (tipo && tipo.ref) || {};
+      const ms = num(v.ms) ?? (tipo && tipo.humedo ? 100 : num(ref.ms) ?? T.msDefecto);
+      const nPct = num(v.n) ?? (tipo ? tipo.n[1] : 0);
+      const pk = (k) => num(v[k]) ?? num(ref[k]) ?? 0;
+      const deRef = ['ms', 'p2o5', 'k2o'].filter((k) => num(v[k]) == null && num(ref[k]) != null && !(k === 'ms' && tipo && tipo.humedo));
+      const sinRef = ['p2o5', 'k2o'].filter((k) => num(v[k]) == null && num(ref[k]) == null);
       const anio = Math.min(3, Math.max(1, n0(e.anio) || 1));
       const minPct = tipo ? tipo.min[anio - 1] : 0;
       const dosis = n0(e.dosis);
       const nTotal = dosis * nPct / 100 * ms / 100;
-      return { nombre: (a && (a.nombre || v.tipo)) || 'Estiércol', tipo: v.tipo || '', dosis, ms, nPct, anio, minPct, nTotal, nMin: nTotal * minPct / 100, p2o5: dosis * n0(v.p2o5) / 100 * ms / 100, k2o: dosis * n0(v.k2o) / 100 * ms / 100, cao: dosis * n0(v.cao) / 100 * ms / 100, mgo: dosis * n0(v.mgo) / 100 * ms / 100, analId: e.analId };
+      return { nombre: (a && (a.nombre || v.tipo)) || 'Estiércol', tipo: v.tipo || '', dosis, ms, nPct, anio, minPct, nTotal, nMin: nTotal * minPct / 100, p2o5: dosis * pk('p2o5') / 100 * ms / 100, k2o: dosis * pk('k2o') / 100 * ms / 100, cao: dosis * n0(v.cao) / 100 * ms / 100, mgo: dosis * n0(v.mgo) / 100 * ms / 100, analId: e.analId,
+        sinAnalitica: !a || a.origen === 'tabla' || num(v.n) == null, nTabla: num(v.n) == null, deRef, sinRef, fuente: deRef.length ? ref.fuente || '' : '' };
     });
     const E3 = est.reduce((t, e) => t + e.nMin, 0);
     const rg = riego(plan, camp, cfg);
@@ -448,11 +454,16 @@
         }
       });
       const totN = e3a1 + n0(b.nAplicado);
-      if (e3a1 > 0.05 && totN > 0 && e3a1 / totN > 0.25 + 1e-9) add('alto', `Estiércol de fondo: ${r2(e3a1, 1)} kg N/ha el primer año = ${Math.round(e3a1 / totN * 100)} % del N total; en riego localizado como máximo el 25 %`, 'analiticas');
+      if (e3a1 > 0.05 && totN > 0 && e3a1 / totN > 0.25 + 1e-9) add('alto', `Estiércol de fondo: ${String(r2(e3a1, 1)).replace('.', ',')} kg N/ha el primer año = ${Math.round(e3a1 / totN * 100)} % del N total; en riego localizado como máximo el 25 %`, 'analiticas');
       // Balance cerrado de la campaña anterior
       const prev = String(+campKey - 1), pc = plan.campanas && plan.campanas[prev];
       if (pc && num(pc.produccionEst) && !num(pc.produccionReal) && hoy >= new Date(`${campKey}-01-01T00:00:00`)) add('medio', `Cierra el balance de N de la campaña ${prev}: falta la producción real (pestaña Balance N de ${prev})`, 'balance');
     }
+    (camp.estiercoles || []).forEach((e, i) => {
+      const be = b.est[i]; if (!be || !(n0(e.dosis) > 0) || !be.sinAnalitica) return;
+      const nom = be.nombre || be.tipo || 'sin nombre';
+      add('bajo', `Estiércol «${nom}» sin analítica: N de la tabla 4 (máximo, ${String(be.nPct).replace('.', ',')} % s.m.s.)${be.deRef.length ? '; materia seca, P2O5 y K2O de bibliografía' : ''}${be.sinRef.length ? `; ${be.sinRef.map((k) => (k === 'p2o5' ? 'P2O5' : 'K2O')).join(' y ')} a 0 (sin referencia)` : ''}. Pide al ganadero el boletín de suministro con su composición (RD 1051/2022)`, 'analiticas');
+    });
     if (!b.planton && !num(camp.produccionEst)) add('medio', 'Falta la producción estimada', 'balance');
     if (!b.planton && !num(camp.coefExtraccion)) add('medio', 'Falta el coeficiente de extracción', 'balance');
     if (!b.planton && camp.plantillaProd) add('bajo', 'Producción y coeficiente de plantilla (20 t/ha · 6 kg N/t): revísalos', 'balance');

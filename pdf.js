@@ -26,7 +26,7 @@
     const seccion = (t) => { y = doc.lastAutoTable ? doc.lastAutoTable.finalY + 6 : y; doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...VERDE); doc.text(t, M, y); y += 2; };
 
     const s = anal.suelo, w = anal.agua;
-    const refAn = (a) => (a ? (a.origen === 'cartografia' ? `Cartografía de suelos (IMIDA)${a.ref ? ' · ' + a.ref : ''}` : `${a.ref || 's/ref'} (${fecha(a.fecha)})${a.plantilla ? ' · DE PLANTILLA' : ''}`) : 'Sin analítica');
+    const refAn = (a) => (a ? (a.origen === 'tabla' || (a.tipo === 'estiercol' && (a.v || {}).n == null) ? `${a.nombre || 'Estiércol'}: sin analítica (N máximo de la tabla 4; MS, P y K de bibliografía)` : a.origen === 'ganadero' ? `${a.nombre || 'Estiércol'}: boletín del ganadero${a.ref ? ' ' + a.ref : ''} (${fecha(a.fecha)})` : a.origen === 'cartografia' ? `Cartografía de suelos (IMIDA)${a.ref ? ' · ' + a.ref : ''}` : `${a.ref || 's/ref'} (${fecha(a.fecha)})${a.plantilla ? ' · DE PLANTILLA' : ''}`) : 'Sin analítica');
     doc.autoTable({
       ...tablaBase, startY: y, theme: 'plain', styles: { ...tablaBase.styles, cellPadding: 1.2 },
       columnStyles: { 0: { fontStyle: 'bold', textColor: GRIS, cellWidth: 38 }, 2: { fontStyle: 'bold', textColor: GRIS, cellWidth: 38 } },
@@ -704,7 +704,7 @@
     for (const h of d.hojas) for (const v of h.verif) vb.push([h.corto, v.nu, n1(v.rec), v.lim == null ? '–' : `${v.menor ? '<' : '≤'} ${n1(v.lim)} (${v.txtLim})`, n1(v.aport), v.ok == null ? 'SIN CÁLCULO' : v.ok ? 'CUMPLE' : 'NO CUMPLE']);
     y = tablaReg(o, { y, head: ['HOJA', 'NUTRIENTE', 'NECESIDAD', 'LÍMITE LEGAL (kg/ha)', 'APORTADO', 'RESULTADO'], body: vb, cols: cols([2, 4], { 0: { cellWidth: 16 }, 3: { halign: 'right' }, 5: { halign: 'center', cellWidth: 26 } }), fs: 7.8 }) + 3;
     const moTxt = [d.estKg > 0 ? `estiércoles y enmiendas ${kg(d.estKg)}${d.estMS > 0 ? ` (${kg(d.estMS)} de materia seca)` : ''}` : '', d.moKg > 0 ? `fertilizantes orgánicos sólidos ${kg(d.moKg)}` : ''].filter(Boolean).join('; ');
-    y = para('Aportes totales a la unidad de producción', `Fertilizantes: N ${kg(d.totUP[0])}; P₂O₅ ${kg(d.totUP[1])}; K₂O ${kg(d.totUP[2])}. Materia orgánica aportada: ${moTxt || '0 kg'}.`, y);
+    y = para('Aportes totales a la unidad de producción', `Fertilizantes: N ${kg(d.totUP[0])}; P₂O₅ ${kg(d.totUP[1])}; K₂O ${kg(d.totUP[2])}. Materia orgánica aportada: ${moTxt || '0 kg'}. En la verificación de límites, la necesidad de P₂O₅ y K₂O es la total del cultivo y lo aportado suma fertilizantes, estiércol aplicado este año y agua de riego.${d.estSinAnal ? ' Estiércol sin analítica: N con el máximo de la tabla 4 de la Orden de 30/11/2026; materia seca, P₂O₅ y K₂O de bibliografía.' : ''}`, y);
     y = para('Objetivo de materia orgánica (art. 4)', d.objetivoMO, y);
 
     y = sec('5 · Prácticas de gestión del suelo y reducción de emisiones', y);
