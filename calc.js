@@ -275,13 +275,23 @@
     const coef = num(camp.coefExtraccion);
     const S1 = n0(prod) * n0(coef);
     const entradas = E1 + E2 + E3 + E4;
-    const aporte = Math.max(0, S1 - entradas);
+    // Plantón sin producción (año de cultivo ≤ ajuste): no hay balance por extracciones; N mineral menor de 50 kg/ha y año.
+    // La producción de plantilla (20 t/ha · 6 kg N/t) no cuenta como producción en un plantón.
+    const campKey = Object.keys(plan.campanas || {}).find((k) => plan.campanas[k] === camp) || cfg.campKey;
+    const ed = edad(plan, campKey), anioCult = ed != null ? ed + 1 : null;
+    const hay = (v) => num(v) > 0;
+    const dePlantilla = !!camp.plantillaProd && num(camp.produccionEst) === 20 && num(camp.coefExtraccion) === 6;
+    const sinEst = !hay(camp.produccionEst) || dePlantilla;
+    const sinProd = modo === 'cerrado' ? !hay(camp.produccionReal) && sinEst : sinEst;
+    const planton = GRUPOS.includes(plan.grupo) && anioCult != null && anioCult <= (num(T.plantonHasta) ?? 3) && sinProd
+      ? { anio: anioCult, lim: T.plantonNMax || 50 } : null;
+    const aporte = planton ? planton.lim : Math.max(0, S1 - entradas);
     const nOrgTotal = est.reduce((t, e) => t + e.nTotal, 0);
     const ufs = (cfg.ufDe && cfg.ufDe(plan, camp)) || camp.ufAplicadas || [];
     const nAplicado = ufs.reduce((t, m) => t + n0(m && m[0]), 0);
     return {
       modo, no3s, fa, fb, hum, E1, E2, E3, E4, est, dosisRiego, dosisRiegoAuto: rg.totApl, no3w, prod, coef, S1, entradas, aporte, aporteBruto: S1 - entradas,
-      nOrgTotal, nAplicado, excede: nAplicado > aporte + 0.05 && nAplicado > 0, excedeOrg: plan.vulnerable && nOrgTotal > T.limiteNOrganico
+      nOrgTotal, nAplicado, planton, excede: planton ? nAplicado >= planton.lim - 0.05 : nAplicado > aporte + 0.05 && nAplicado > 0, excedeOrg: plan.vulnerable && nOrgTotal > T.limiteNOrganico
     };
   }
 
@@ -328,7 +338,8 @@
     const neto = teor.map((t, j) => (t == null ? null : Math.max(0, (t - estA[j] - agua[j]) * factor[j])));
     const objetivo = neto.slice();
     let limitadoN = false;
-    if (objetivo[0] != null && b.prod && b.coef && objetivo[0] > b.aporte) { objetivo[0] = b.aporte; limitadoN = true; }
+    const topeN = b.planton ? b.planton.lim - 1 : b.prod && b.coef ? b.aporte : null;
+    if (objetivo[0] != null && topeN != null && objetivo[0] > topeN) { objetivo[0] = topeN; limitadoN = true; }
     const suma = sumaReparto(rep);
     const mensual = rep && rep.pct ? MESES.map((_, i) => NUTRIENTES.map((__, j) => (objetivo[j] == null ? 0 : objetivo[j] * n0(rep.pct[i] && rep.pct[i][j]) / 100))) : null;
     const plan12 = ((cfg.ufDe && cfg.ufDe(plan, camp)) || camp.ufAplicadas || []).map((m) => NUTRIENTES.map((_, j) => n0(m && m[j])));
@@ -405,11 +416,12 @@
     if (!camp) { add('alto', `Sin datos de la campaña ${campKey}`, 'finca'); return out; }
     const anal = { suelo: s, agua: w, estiercoles: Object.fromEntries(db.analiticas.filter((a) => a.tipo === 'estiercol').map((a) => [a.id, a])) };
     const b = balanceN(plan, camp, anal, 'estimado', cfg);
-    if (b.excede) add('alto', `N del plan ${r2(b.nAplicado, 1)} kg/ha supera el balance (${r2(b.aporte, 1)} kg/ha)${plan.vulnerable ? ': en zona vulnerable puede ser infracción grave (art. 6 de la Orden de 30/11/2026)' : ''}`, 'balance');
+    if (b.excede && b.planton) add('alto', `Plantón (año ${b.planton.anio}) sin producción: N mineral ${r2(b.nAplicado, 1)} kg/ha; debe ser menor de ${b.planton.lim} kg N/ha y año${zv ? '' : ' (referencia de la Orden de nitratos, fuera de zona vulnerable)'}`, 'balance');
+    else if (b.excede) add('alto', `N del plan ${r2(b.nAplicado, 1)} kg/ha supera el balance (${r2(b.aporte, 1)} kg/ha)${plan.vulnerable ? ': en zona vulnerable puede ser infracción grave (art. 6 de la Orden de 30/11/2026)' : ''}${!(b.prod > 0) && !num(plan.anioPlantacion) ? '. Si es un plantón, pon el año de plantación (pestaña Finca)' : ''}`, 'balance');
     if (b.excedeOrg) add('alto', `N orgánico ${r2(b.nOrgTotal, 0)} kg/ha supera el límite de ${T.limiteNOrganico} kg/ha`, 'balance');
     if (plan.vulnerable) {
       const ed = edad(plan, campKey), anioCult = ed != null ? ed + 1 : null, lim = T.plantonNMax || 50;
-      if (GRUPOS.includes(plan.grupo) && anioCult != null && anioCult <= (num(T.plantonHasta) ?? 3) && b.nAplicado >= lim)
+      if (!b.planton && GRUPOS.includes(plan.grupo) && anioCult != null && anioCult <= (num(T.plantonHasta) ?? 3) && b.nAplicado >= lim)
         add('alto', `Plantón (año ${anioCult} de cultivo): N mineral ${r2(b.nAplicado, 1)} kg/ha; en zona vulnerable debe ser menor de ${lim} kg N/ha y año`, 'fert');
       const lodos = (b.est || []).filter((e) => { const t = T.estiercol.find((x) => norm(x.tipo) === norm(e.tipo)); return t && t.lodo; });
       if (lodos.length) add('bajo', 'Lodos de depuradora: en zona vulnerable solo lodos tratados (RD 1051/2022); sin tratar están prohibidos', 'balance');
@@ -441,9 +453,9 @@
       const prev = String(+campKey - 1), pc = plan.campanas && plan.campanas[prev];
       if (pc && num(pc.produccionEst) && !num(pc.produccionReal) && hoy >= new Date(`${campKey}-01-01T00:00:00`)) add('medio', `Cierra el balance de N de la campaña ${prev}: falta la producción real (pestaña Balance N de ${prev})`, 'balance');
     }
-    if (!num(camp.produccionEst)) add('medio', 'Falta la producción estimada', 'balance');
-    if (!num(camp.coefExtraccion)) add('medio', 'Falta el coeficiente de extracción', 'balance');
-    if (camp.plantillaProd) add('bajo', 'Producción y coeficiente de plantilla (20 t/ha · 6 kg N/t): revísalos', 'balance');
+    if (!b.planton && !num(camp.produccionEst)) add('medio', 'Falta la producción estimada', 'balance');
+    if (!b.planton && !num(camp.coefExtraccion)) add('medio', 'Falta el coeficiente de extracción', 'balance');
+    if (!b.planton && camp.plantillaProd) add('bajo', 'Producción y coeficiente de plantilla (20 t/ha · 6 kg N/t): revísalos', 'balance');
     if (!(camp.riego || []).some((m) => m && m.h && m.n)) add('medio', 'Sin horas ni riegos programados', 'riego');
     if (s && !s.plantilla && s.v && s.v.textura && plan.textura && texturaTabla(s.v.textura) !== texturaTabla(plan.textura)) add('bajo', `Textura distinta en el riego (${plan.textura}) y en la analítica (${s.v.textura})`, 'riego');
     if (!plan.marco || !n0(plan.marco.filas) || !n0(plan.marco.arboles)) add('medio', 'Falta el marco de plantación', 'finca');

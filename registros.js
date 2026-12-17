@@ -75,7 +75,7 @@ function datosRegFert(p, meses) {
   const ultima = [...meses].reverse().find((x) => p.campanas && p.campanas[x.camp]);
   const b = ultima ? CALC.balanceN(p, p.campanas[ultima.camp], analDePlan(p), 'estimado', cfg()) : null;
   const camps = [...new Set(meses.map((x) => x.camp))].join(', ');
-  return { cab: cabPlan(p, camps), meses: out, tot, permitido: b ? b.aporte : null, campanas: camps };
+  return { cab: cabPlan(p, camps), meses: out, tot, permitido: b ? b.aporte : null, planton: !!(b && b.planton), campanas: camps };
 }
 function datosRegRiego(p, meses) {
   const filas = []; let acum = 0; const tot = { n: 0, m3ha: 0, m3finca: 0, nec: 0 };
@@ -108,7 +108,7 @@ function datosPlanAnual(p, campKey) {
     cab,
     suelo: [['Analítica de suelo', s ? (s.origen === 'cartografia' ? `Cartografía de suelos (IMIDA)${s.ref ? ' · ' + s.ref : ''}` : `${fechaEs(s.fecha)}${s.ref ? ' · ' + s.ref : ''}`) : 'Sin analítica'], ['Materia orgánica', sv.mo != null ? `${fmt(sv.mo, 2)} %` : '–'], ['Nitratos (NO₃)', sv.no3 != null ? `${fmt(sv.no3, 0)} mg/kg` : '–'], ['Fósforo (P)', sv.p != null ? `${fmt(sv.p, 0)} mg/kg` : '–'], ['Potasio (K)', sv.k != null ? `${fmt(sv.k, 0)} mg/kg` : '–'], ['Textura', sv.textura || '–']],
     agua: [['Analítica de agua', w ? `${fechaEs(w.fecha)}${w.ref ? ' · ' + w.ref : ''}` : 'Sin analítica'], ['Nitratos (NO₃)', wv.no3 != null ? `${fmt(wv.no3, 1)} mg/L` : '–']],
-    balance: [['E1. N mineral del suelo', fmt(b.E1, 1)], ['E2. Mineralización de la materia orgánica', fmt(b.E2, 1)], ['E3. Estiércoles y enmiendas', fmt(b.E3, 1)], ['E4. Agua de riego', fmt(b.E4, 1)], ['Total entradas', fmt(b.entradas, 1)], [`S1. Extracciones (${fmt(b.prod, 1)} t/ha × ${fmt(b.coef, 2)} kg N/t)`, fmt(b.S1, 1)], ['Aporte de N mineral permitido', fmt(b.aporte, 1)], ['N previsto en el plan', fmt(b.nAplicado, 1)], ...(p.vulnerable ? [['N orgánico total (límite 170 kg N/ha)', fmt(b.nOrgTotal, 1)]] : [])],
+    balance: [['E1. N mineral del suelo', fmt(b.E1, 1)], ['E2. Mineralización de la materia orgánica', fmt(b.E2, 1)], ['E3. Estiércoles y enmiendas', fmt(b.E3, 1)], ['E4. Agua de riego', fmt(b.E4, 1)], ['Total entradas', fmt(b.entradas, 1)], b.planton ? [`Plantón (año ${b.planton.anio}) sin producción`, '–'] : [`S1. Extracciones (${fmt(b.prod, 1)} t/ha × ${fmt(b.coef, 2)} kg N/t)`, fmt(b.S1, 1)], ['Aporte de N mineral permitido', b.planton ? `< ${fmt(b.aporte, 0)}` : fmt(b.aporte, 1)], ['N previsto en el plan', fmt(b.nAplicado, 1)], ...(p.vulnerable ? [['N orgánico total (límite 170 kg N/ha)', fmt(b.nOrgTotal, 1)]] : [])],
     necesidades: NUT_TXT.map((nu, j) => [nu, fmt(nc.teor[j], 1), fmt(nc.estiercol[j], 1), fmt(nc.agua[j], 1), fmt(nc.factor[j], 2), fmt(nc.objetivo[j], 1)]),
     reparto: CALC.MESES.map((mm, k) => ({ mes: mm, obj: nc.mensual ? nc.mensual[k] : [0, 0, 0], plan: uf12[k] })),
     productos,
@@ -397,12 +397,14 @@ function datosHojaRD(p, campKey, n) {
   const estKg = b.est.reduce((t, e) => t + e.dosis * sup, 0), estMS = b.est.reduce((t, e) => { const tp = CALC.TABLAS.estiercol.find((x) => CALC.norm(x.tipo) === CALC.norm(e.tipo)); return t + (tp && tp.humedo ? 0 : e.dosis * e.ms / 100 * sup); }, 0);
   const rec = [0, 1, 2].map((j) => nc.objetivo[j]);
   const lim = [rec[0] != null ? rec[0] * 1.2 : null, rec[1] != null ? rec[1] * 5 * 1.3 : null, rec[2] != null ? rec[2] * 5 * 1.2 : null];
+  if (b.planton) lim[0] = b.planton.lim;
   const verif = ['N', 'P₂O₅', 'K₂O'].map((nu, j) => ({ nu, rec: rec[j], lim: lim[j], txtLim: j === 0 ? 'necesidad + 20 %' : `5 años + ${j === 1 ? 30 : 20} %`, aport: anual[j], ok: lim[j] == null ? null : anual[j] <= lim[j] + 0.05 }));
+  if (b.planton) Object.assign(verif[0], { menor: true, txtLim: 'plantón', ok: anual[0] < b.planton.lim - 0.05 });
   if (p.vulnerable) { const lo = +db.config.limiteNOrganico || 170; verif.push({ nu: 'N orgánico', rec: null, lim: lo, txtLim: 'zona vulnerable', aport: b.nOrgTotal, ok: b.nOrgTotal <= lo + 0.05 }); }
   const nombreHoja = `Hoja ${n}: ${p.cultivo || p.tipoCultivo || 'cultivo'}${p.finca ? ' · ' + p.finca : ''}`;
   return {
     n, nombre: nombreHoja, corto: `Hoja ${n}`, plan: p.nombre, finca: p.finca || '', cultivo: p.cultivo || p.tipoCultivo || '', tipoCultivo: p.tipoCultivo || '', sup, arboles: p.arboles, anio: p.anioPlantacion,
-    vulnerable: !!p.vulnerable, zvCorto: CALC.tipoZV(p) ? CALC.TABLAS.zv[CALC.tipoZV(p)].corto : '', prod: b.prod, coef: b.coef,
+    vulnerable: !!p.vulnerable, zvCorto: CALC.tipoZV(p) ? CALC.TABLAS.zv[CALC.tipoZV(p)].corto : '', prod: b.planton ? null : b.prod, coef: b.coef, planton: !!b.planton,
     suelo: { origen: s ? (esCarto(s) ? `Cartografía de suelos${s.ref ? ' (' + s.ref + ')' : ''}` : `Analítica ${fechaEs(s.fecha)}${s.ref ? ' · ' + s.ref : ''}`) : 'Sin datos', carto: esCarto(s), mo: sv.mo, ph: sv.ph, ce: sv.ce, ntotal: sv.ntotal, no3: sv.no3, p2o5: sv.p != null ? sv.p * P_A_P2O5 : null, k2o: sv.k != null ? ((s.u || {}).k === 'meq/100 g' ? sv.k * 391 : sv.k) * K_A_K2O : null, caliza: sv.caliza, textura: sv.textura || p.textura || '' },
     agua: { nombre: w ? (w.nombre || 'Analítica de agua') + (w.fecha ? ' · ' + fechaEs(w.fecha) : '') : 'Sin analítica de agua', m3: b.dosisRiego, riegos: CALC.riego(p, camp, cfg()).filas.reduce((t, f) => t + (f.n || 0), 0), aporte: nc.agua.slice(0, 5) },
     balance: { S1: b.S1, E1: b.E1, E2: b.E2, E3: b.E3, E4: b.E4, aporte: b.aporte },
@@ -427,7 +429,7 @@ function faltasRD(cliente, planes, campKey) {
     if (!(p.sigpac || []).length) q.push('recintos SIGPAC');
     else { const st = p.sigpac.reduce((t, r) => t + (+r.sup || 0), 0); if (p.superficie && Math.abs(st - p.superficie) > 0.01) q.push(`los recintos suman ${fmt(st, 2)} ha y el plan tiene ${fmt(p.superficie, 2)} ha`); }
     if (!s || s.plantilla) q.push('datos de suelo');
-    if (camp && !CALC.num(camp.produccionEst)) q.push('producción estimada');
+    if (camp && !CALC.num(camp.produccionEst) && !CALC.balanceN(p, camp, analDePlan(p), 'estimado', cfg()).planton) q.push('producción estimada');
     if (camp && !(camp.necesidades || []).some((x) => CALC.num(x)) && !guiaDe(p, camp).vals.some((x) => x != null)) q.push('necesidades');
     if (q.length) f.push(`${p.nombre}: ${q.join(', ')}`);
   }
@@ -473,7 +475,7 @@ function datosR6(cli, planes, campKey) {
     if (!b) return null;
     const nm = b.no3s != null ? b.no3s * 5 * 0.226 : null;
     const D = b.est.reduce((t, e) => t + (+e.dosis || 0), 0) / 1000;
-    return { nm, fA: b.fa ? b.fa.valor / 100 : null, fB: b.fb ? b.fb.valor : null, E1: b.E1, H: b.hum ? b.hum.valor : null, E2: b.E2, D, N: D ? b.E3 / D : null, E3: b.E3, R: b.dosisRiego, A: b.no3w, E4: b.E4, P: b.prod, EX: b.coef, S1: b.S1, aporte: b.aporteBruto };
+    return { nm, fA: b.fa ? b.fa.valor / 100 : null, fB: b.fb ? b.fb.valor : null, E1: b.E1, H: b.hum ? b.hum.valor : null, E2: b.E2, D, N: D ? b.E3 / D : null, E3: b.E3, R: b.dosisRiego, A: b.no3w, E4: b.E4, P: b.planton ? null : b.prod, EX: b.planton ? null : b.coef, S1: b.planton ? null : b.S1, aporte: b.aporteBruto, planton: b.planton ? b.planton.lim : null };
   };
   const hojas = planes.filter((p) => p.campanas && p.campanas[campKey]).map((p) => {
     const camp = p.campanas[campKey], A = analDePlan(p);

@@ -2,7 +2,7 @@
 /* Planes de abonado · FG Agro — app de escritorio (Edge o Chrome en Windows).
    Fase 1: planes (fincas), analíticas compartidas, riego y balance de N con PDF estimado y cerrado.
    Los datos viven en OneDrive (carpeta «_App planes de abonado»), no en el código. */
-const APP_VERSION = '1.13.0';
+const APP_VERSION = '1.14.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -473,7 +473,7 @@ function renderDetalle(el) {
   if (camp) {
     const b = CALC.balanceN(p, camp, analDePlan(p), 'estimado', cfg());
     kp = `<div class="kpis">
-      <div class="kpi"><span>N permitido (balance)</span><strong>${fmt(b.aporte, 1)} <small>kg/ha</small></strong></div>
+      <div class="kpi"><span>${b.planton ? 'N máximo (plantón)' : 'N permitido (balance)'}</span><strong>${b.planton ? '&lt; ' + fmt(b.aporte, 0) : fmt(b.aporte, 1)} <small>kg/ha</small></strong></div>
       <div class="kpi ${b.excede ? 'rojo' : ''}"><span>N en el plan</span><strong>${fmt(b.nAplicado, 1)} <small>kg/ha</small></strong></div>
       <div class="kpi"><span>Riego programado</span><strong>${fmt(b.dosisRiegoAuto, 0)} <small>m³/ha</small></strong></div>
       <div class="kpi ${av.some((a) => a.nivel === 'alto') ? 'rojo' : ''}"><span>Avisos</span><strong>${av.length}</strong></div></div>`;
@@ -879,6 +879,8 @@ function tabRiego(el, p, camp) {
 /* ----- Pestaña Balance N ----- */
 function filaBal(t, d, v, clase = '') { return `<tr class="${clase}"><td>${t}</td><td class="small muted">${d}</td><td class="n"><b>${fmt(v, 1)}</b></td></tr>`; }
 function tablaBalance(b) {
+  if (b.planton) return `<div class="aviso bajo" style="margin-top:6px">Plantón (año ${b.planton.anio}) sin producción: no se hace balance por extracciones. El N mineral del plan tiene que ser menor de ${fmt(b.planton.lim, 0)} kg N/ha y año.</div>
+    <div class="res ${b.excede ? 'rojo' : ''}"><span>Aporte de N mineral permitido</span><strong>&lt; ${fmt(b.planton.lim, 0)} kg N/ha</strong></div>`;
   if (b.modo === 'cerrado' && !b.prod) return '<div class="aviso bajo" style="margin-top:6px">Para cerrar la campaña, pon la producción real (y, si quieres, la dosis de riego real de los contadores).</div>';
   return `<table class="t"><tr><th>Concepto</th><th>Cálculo</th><th class="n">kg N/ha</th></tr>
     ${filaBal('E1. N mineral del suelo', `NO3 ${fmt(b.no3s, 0)} × fA ${fmt(b.fa && b.fa.valor, 1)} % × fB ${fmt(b.fb && b.fb.valor, 3)} × 5 × 0,226`, b.E1)}
@@ -927,7 +929,7 @@ function tabBalance(el, p, camp) {
     <p class="small muted">${ufCalc ? 'Calculado con los productos y dosis de cada mes (pestaña Fertirrigación).' : 'Sin productos en la pestaña Fertirrigación: puedes escribirlo a mano.'}</p>
     <div class="scroll-x"><table class="t"><tr><th></th>${CALC.MESES.map((m) => `<th class="n">${m.slice(0, 3)}</th>`).join('')}<th class="n">Total</th></tr>
       ${['N', 'P2O5', 'K2O', 'CaO', 'MgO'].map((nu, j) => `<tr><td><b>${nu}</b></td>${uf.map((m, i) => (ufCalc ? `<td class="n">${m[j] ? fmt(m[j], 1) : '<span class="muted">–</span>'}</td>` : `<td><input class="cell" data-uf="${i}.${j}" value="${fmtIn(m && m[j] ? Math.round(m[j] * 10) / 10 : '')}"></td>`)).join('')}<td class="n"><b>${fmt(uf.reduce((t, m) => t + (+(m && m[j]) || 0), 0), 1)}</b></td></tr>`).join('')}</table></div>
-    <div class="res ${bE.excede ? 'rojo' : ''}" style="margin-top:10px"><span>N del plan frente al permitido (estimado)</span><strong>${fmt(bE.nAplicado, 1)} / ${fmt(bE.aporte, 1)} kg N/ha</strong></div>
+    <div class="res ${bE.excede ? 'rojo' : ''}" style="margin-top:10px"><span>N del plan frente al permitido (estimado)</span><strong>${fmt(bE.nAplicado, 1)} / ${bE.planton ? '&lt; ' + fmt(bE.aporte, 0) : fmt(bE.aporte, 1)} kg N/ha</strong></div>
     ${ex && ex.nBalance != null ? `<p class="small muted" style="margin-top:10px">En el Excel salía ${fmt(ex.nBalance, 1)} kg N/ha (sin fA, fB ni humus, y con ${fmt(ex.dosisRiego, 0)} m³/ha de riego escritos a mano).</p>` : ''}`;
   enlazarCampos(el, p);
   $$('[data-uf]', el).forEach((inp) => inp.addEventListener('change', () => {
@@ -944,7 +946,7 @@ async function generarPDF(p, modo) {
   const A = analDePlan(p);
   const b = CALC.balanceN(p, camp, A, modo, cfg());
   if (modo === 'cerrado' && !CALC.num(camp.produccionReal)) { toast('Pon antes la producción real', true); return; }
-  if (!b.prod || !b.coef) { toast('Faltan la producción o el coeficiente de extracción', true); return; }
+  if (!b.planton && (!b.prod || !b.coef)) { toast('Faltan la producción o el coeficiente de extracción', true); return; }
   if (!A.suelo && !confirm('El plan no tiene analítica de suelo. ¿Sacar el PDF igualmente?')) return;
   if ((A.suelo && A.suelo.plantilla || A.agua && A.agua.plantilla) && !confirm('El plan usa una analítica de plantilla (no es de esta finca). ¿Sacar el PDF igualmente?')) return;
   const est = camp.estiercoles || [];
@@ -1064,7 +1066,7 @@ function tabNecesidades(el, p, camp) {
       <td class="n">${fmt(nc.estiercol[j], 1)}</td><td class="n">${fmt(nc.agua[j], 1)}</td>
       <td class="w"><input class="cell" data-fac="${j}" value="${fmtIn(nc.factor[j])}"></td>
       <td class="n">${fmt(nc.neto[j], 1)}</td>
-      <td class="n"><b>${fmt(nc.objetivo[j], 1)}</b>${j === 0 && nc.limitadoN ? ' <span class="chip amb" title="Limitado por el balance de N">límite balance</span>' : ''}</td></tr>`).join('');
+      <td class="n"><b>${fmt(nc.objetivo[j], 1)}</b>${j === 0 && nc.limitadoN ? ` <span class="chip amb" title="${nc.b.planton ? 'Limitado por el máximo para plantones' : 'Limitado por el balance de N'}">${nc.b.planton ? 'límite plantón' : 'límite balance'}</span>` : ''}</td></tr>`).join('');
   const sumaMal = rep ? NUT_TXT.filter((_, j) => nc.suma[j] > 0 && Math.abs(nc.suma[j] - 100) >= 0.05).map((nu, j0) => `${nu} ${fmt(nc.suma[NUT_TXT.indexOf(nu)], 1)} %`) : [];
   let mes = '';
   if (nc.mensual) {
@@ -1085,7 +1087,7 @@ function tabNecesidades(el, p, camp) {
   el.innerHTML = `<div class="row" style="margin-bottom:10px">${edad != null ? `<span class="chip">Edad: ${edad} años en ${esc(ui.camp)}</span>` : '<span class="chip amb">Sin año de plantación (pestaña Finca)</span>'}<span class="chip">${esc(p.tipoCultivo || p.cultivo)}</span></div>
     <h3>Necesidades anuales (UF/ha)</h3>
     <div class="scroll-x"><table class="t"><tr><th></th><th class="n">Guía MAPA</th><th class="n">Necesidad teórica</th><th class="n">− Estiércol</th><th class="n">− Agua de riego</th><th class="n">× Factor</th><th class="n">A aportar</th><th class="n">Objetivo</th></tr>${filas}</table></div>
-    <p class="small muted">Necesidad teórica: la que escribas o, si la casilla está vacía, la de la guía MAPA. Agua: con ${fmt(nc.b.dosisRiego, 0)} m³/ha de riego. El N objetivo no pasa del balance (${fmt(nc.nBalance, 1)} kg N/ha).</p>
+    <p class="small muted">Necesidad teórica: la que escribas o, si la casilla está vacía, la de la guía MAPA. Agua: con ${fmt(nc.b.dosisRiego, 0)} m³/ha de riego. ${nc.b.planton ? `Plantón sin producción: el N objetivo se queda por debajo de ${fmt(nc.nBalance, 0)} kg N/ha.` : `El N objetivo no pasa del balance (${fmt(nc.nBalance, 1)} kg N/ha).`}</p>
     ${cajaGuia}
     <h3 style="margin-top:18px">Reparto mensual</h3>
     <div class="row"><select class="cell izq" id="nRep" style="max-width:360px"><option value="">— Elegir tipo de reparto —</option>${tiposGrupo.map((r) => `<option value="${r.id}" ${r.id === p.reparto ? 'selected' : ''}>${esc(r.nombre)} (${esc(r.grupo.toLowerCase())})</option>`).join('')}</select>
@@ -1428,7 +1430,7 @@ function datosInforme(p, campKey, i) {
     textos: { fito: (t.fito || {})[p.grupo] || '', general: t.general || '' },
     vistazo: {
       uf12, agua12: r.filas.map((f) => f.vApl || 0), nAcum: acum, nTotal: total,
-      origenN: { suelo: (b.E1 || 0) + (b.E2 || 0), agua: b.E4 || 0, estiercol: b.E3 || 0, abono: Math.max(0, b.aporte || 0) },
+      origenN: { suelo: (b.E1 || 0) + (b.E2 || 0), agua: b.E4 || 0, estiercol: b.E3 || 0, abono: Math.max(0, (b.planton ? b.nAplicado : b.aporte) || 0) },
       dentroLimite: !b.excede && !b.excedeOrg
     },
     aguaAporta: aguaOk ? { dosis: b.dosisRiego, uf: CALC.aportesAgua(A.agua, b.dosisRiego) } : null,
@@ -1984,7 +1986,7 @@ function htmlGuiaAjustes() {
   const prev = db.planes.filter((p) => { const c = p.campanas && p.campanas[ui.camp]; return (c && c.necesidadesPrevias) || ('repartoPrevio' in p); }).length;
   return `<div class="card"><h3>Necesidades de la guía MAPA</h3>
     <p class="small">Cítricos: por diámetro de copa y marco (máximo 240 N, 80 P2O5, 140 K2O y 180 MgO kg/ha). Frutales, almendro y olivo: por producción, año de cultivo, P y K de la analítica de suelo y cubierta. En cada plan, una casilla de necesidad vacía usa la guía.</p>
-    <div class="grid3"><label class="fld"><span>Cítricos: curva de plantones hasta el año</span><input data-guia="plantonHasta" value="${fmtIn(gj.plantonHasta)}" inputmode="numeric"></label>
+    <div class="grid3"><label class="fld"><span>Plantones hasta el año (límite de 50 kg N)</span><input data-guia="plantonHasta" value="${fmtIn(gj.plantonHasta)}" inputmode="numeric"></label>
       <label class="fld"><span>Frutales: plena producción desde el año</span><input data-guiap="FRUTALES" value="${fmtIn(gj.plena.FRUTALES)}" inputmode="numeric"></label>
       <label class="fld"><span>Almendro: plena producción desde el año</span><input data-guiap="ALMENDRO" value="${fmtIn(gj.plena.ALMENDRO)}" inputmode="numeric"></label></div>
     <p class="small muted">El año de plantación cuenta como año 1.</p>

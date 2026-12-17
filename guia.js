@@ -163,8 +163,9 @@
       vals[0] = fm.n + nCub; vals[1] = fm.p; vals[2] = fm.k;
       lineas.push(`${c.nombre} en formación, año ${an}: ${fm.n} kg N/ha${nCub ? ` + ${nCub} de la cubierta` : ''}; P2O5 y K2O como máximo ${fm.p} y ${fm.k} kg/ha.`);
     } else if (formacion) {
-      const tt = t ?? 0;
-      if (t == null) avisos.push('Falta la producción estimada (pestaña Balance N)');
+      const joven = an <= (num(aj.plantonHasta) ?? 3);
+      const tt = joven && camp.plantillaProd && t === 20 && num(camp.coefExtraccion) === 6 ? 0 : t ?? 0;
+      if (t == null && !joven) avisos.push('Falta la producción estimada (pestaña Balance N)');
       vals[0] = 50 + c.nForm * tt + nCub; vals[1] = FORMACION[2].p; vals[2] = FORMACION[2].k;
       lineas.push(`${c.nombre} en formación, año ${an} (plena producción desde el año ${plena}): 50 + ${String(c.nForm).replace('.', ',')} × ${String(tt).replace('.', ',')} t = ${Math.round(50 + c.nForm * tt)} kg N/ha${nCub ? ` + ${nCub} de la cubierta` : ''}; P2O5 y K2O, los máximos del año 2 (${FORMACION[2].p} y ${FORMACION[2].k} kg/ha).`);
     } else {

@@ -54,12 +54,13 @@
 
     seccion('2. SALIDAS DE NITRÓGENO (kg N/ha)');
     doc.autoTable({ ...tablaBase, startY: y, head: [['Concepto', 'Cálculo', 'kg N/ha']], columnStyles: { 0: { cellWidth: 62 }, 2: { cellWidth: 24 } },
-      body: [fila(`S1. Extracciones del cultivo (producción ${cerrado ? 'real' : 'estimada'})`, `${f(b.prod, 1)} t/ha × ${f(b.coef, 2)} kg N/t`, b.S1)] });
+      body: [b.planton ? [`Plantón (año ${b.planton.anio} de cultivo)`, 'Sin producción: no se calculan extracciones', { content: '-', styles: { halign: 'right' } }]
+        : fila(`S1. Extracciones del cultivo (producción ${cerrado ? 'real' : 'estimada'})`, `${f(b.prod, 1)} t/ha × ${f(b.coef, 2)} kg N/t`, b.S1)] });
 
     seccion('3. RESULTADO');
     const res = [
-      [{ content: 'Aporte de N mineral = Salidas - Entradas', styles: { fontStyle: 'bold' } }, { content: `${f(b.aporte, 1)} kg N/ha`, styles: { halign: 'right', fontStyle: 'bold', textColor: VERDE } }],
-      ['En la superficie de la finca', { content: `${f(b.aporte * (plan.superficie || 0), 1)} kg N`, styles: { halign: 'right' } }]
+      [{ content: b.planton ? 'N mineral máximo en plantones' : 'Aporte de N mineral = Salidas - Entradas', styles: { fontStyle: 'bold' } }, { content: `${b.planton ? 'menor de ' + f(b.aporte, 0) : f(b.aporte, 1)} kg N/ha`, styles: { halign: 'right', fontStyle: 'bold', textColor: VERDE } }],
+      ['En la superficie de la finca', { content: `${b.planton ? 'menor de ' : ''}${f(b.aporte * (plan.superficie || 0), 1)} kg N`, styles: { halign: 'right' } }]
     ];
     if (plan.vulnerable) res.push(['N orgánico total aplicado (límite 170 kg N/ha)', { content: `${f(b.nOrgTotal, 1)} kg N/ha · ${b.nOrgTotal <= 170 ? 'Cumple' : 'NO CUMPLE'}`, styles: { halign: 'right' } }]);
     doc.autoTable({ ...tablaBase, startY: y, body: res, columnStyles: { 1: { cellWidth: 60 } } });
@@ -513,7 +514,7 @@
         pie: ['Total del intervalo', '', '', '', '', '', n1(p.tot[0]), n1(p.tot[1]), n1(p.tot[2]), '']
       });
       y += 5;
-      const nota = `Unidades fertilizantes en kg/ha. Aporte de N mineral permitido por el balance de la campaña ${p.campanas}: ${n1(p.permitido)} kg N/ha. Registro elaborado a partir del plan de fertirrigación; las fechas corresponden a los días de riego programados para cada producto.`;
+      const nota = `Unidades fertilizantes en kg/ha. ${p.planton ? `Plantón sin producción (campaña ${p.campanas}): N mineral permitido menor de ${n0_(p.permitido)} kg N/ha y año.` : `Aporte de N mineral permitido por el balance de la campaña ${p.campanas}: ${n1(p.permitido)} kg N/ha.`} Registro elaborado a partir del plan de fertirrigación; las fechas corresponden a los días de riego programados para cada producto.`;
       K.t(K.lineas(nota, o.AW, 'n', 7.4), M, y + 2, { s: 7.4, c: C.gris });
       firmas(o, y + 8, d.autor);
     });
@@ -663,7 +664,7 @@
     y = para('Régimen hídrico', d.regimen, y);
     y = para('Unidad de producción y hojas de cultivo', `Superficie total: ${num(d.supT, 2)} ha en ${d.hojas.length} ${d.hojas.length === 1 ? 'hoja' : 'hojas'} de cultivo. Relación completa de recintos SIGPAC en el Anexo I.`, y);
     y = tablaReg(o, { y, head: ['HOJA', 'CULTIVO', 'FINCA', 'SUP. (ha)', 'ÁRBOLES', 'PLANTACIÓN', 'ZONA VULN.', 'RENDIMIENTO ESPERADO'],
-      body: d.hojas.map((h) => [h.corto, h.cultivo || '–', h.finca || '–', num(h.sup, 2), h.arboles ? n0_(h.arboles) : '–', h.anio || '–', h.vulnerable ? (h.zvCorto || 'Sí') : 'No', h.prod ? `${num(h.prod, 1)} t/ha (${n0_(h.prod * 1000)} kg/ha)` : '–']),
+      body: d.hojas.map((h) => [h.corto, h.cultivo || '–', h.finca || '–', num(h.sup, 2), h.arboles ? n0_(h.arboles) : '–', h.anio || '–', h.vulnerable ? (h.zvCorto || 'Sí') : 'No', h.planton ? 'Plantón, sin producción' : h.prod ? `${num(h.prod, 1)} t/ha (${n0_(h.prod * 1000)} kg/ha)` : '–']),
       cols: cols([3, 4], { 0: { cellWidth: 16 }, 7: { halign: 'right', cellWidth: 38 } }), fs: 7.8, pie: ['Total', '', '', num(d.supT, 2), '', '', '', ''] }) + 3;
     y = para('Cultivo precedente / rotación', d.rotacion, y);
 
@@ -686,7 +687,8 @@
     y = para('Método', d.metodo, y);
     y = sub('Balance de nitrógeno (kg N/ha)', y);
     y = tablaReg(o, { y, head: ['HOJA', 'EXTRACCIÓN', '− N SUELO', '− MAT. ORGÁNICA', '− ESTIÉRCOL', '− AGUA', 'N A APORTAR'],
-      body: d.hojas.map((h) => { const b = h.balance; return [h.corto, n1(b.S1), n1(b.E1), n1(b.E2), n1(b.E3), n1(b.E4), n1(b.aporte)]; }), cols: cols([1, 2, 3, 4, 5, 6], { 0: { cellWidth: 16 } }), fs: 7.8 }) + 3;
+      body: d.hojas.map((h) => { const b = h.balance; return [h.corto, h.planton ? '-' : n1(b.S1), n1(b.E1), n1(b.E2), n1(b.E3), n1(b.E4), h.planton ? `< ${n0_(b.aporte)}` : n1(b.aporte)]; }), cols: cols([1, 2, 3, 4, 5, 6], { 0: { cellWidth: 16 } }), fs: 7.8 }) + 3;
+    if (d.hojas.some((h) => h.planton)) y = para('Plantones', `En ${d.hojas.filter((h) => h.planton).map((h) => h.corto).join(', ')} no hay producción todavía: no se calculan extracciones y el nitrógeno mineral aportado debe ser menor de 50 kg N/ha y año.`, y);
     y = sub('Dosis recomendadas de nutrientes (kg/ha)', y);
     y = tablaReg(o, { y, head: ['HOJA DE CULTIVO', 'N', 'P₂O₅', 'K₂O'], body: d.hojas.map((h) => [h.nombre, n1(h.rec[0]), n1(h.rec[1]), n1(h.rec[2])]), cols: cols([1, 2, 3], { 1: { halign: 'right', cellWidth: 24 }, 2: { halign: 'right', cellWidth: 24 }, 3: { halign: 'right', cellWidth: 24 } }), fs: 7.8 }) + 3;
     for (const h of d.hojas) {
@@ -699,7 +701,7 @@
     y = para('Calendario, forma de aplicación y maquinaria (art. 6.4)', `${d.aplicacion} Calendario: el que figura en la columna «Cuándo», fraccionado en los riegos de cada mes según el plan mensual.`, y);
     y = sub('Verificación de límites legales (Anexo III, parte I)', y);
     const vb = [];
-    for (const h of d.hojas) for (const v of h.verif) vb.push([h.corto, v.nu, n1(v.rec), v.lim == null ? '–' : `≤ ${n1(v.lim)} (${v.txtLim})`, n1(v.aport), v.ok == null ? 'SIN CÁLCULO' : v.ok ? 'CUMPLE' : 'NO CUMPLE']);
+    for (const h of d.hojas) for (const v of h.verif) vb.push([h.corto, v.nu, n1(v.rec), v.lim == null ? '–' : `${v.menor ? '<' : '≤'} ${n1(v.lim)} (${v.txtLim})`, n1(v.aport), v.ok == null ? 'SIN CÁLCULO' : v.ok ? 'CUMPLE' : 'NO CUMPLE']);
     y = tablaReg(o, { y, head: ['HOJA', 'NUTRIENTE', 'NECESIDAD', 'LÍMITE LEGAL (kg/ha)', 'APORTADO', 'RESULTADO'], body: vb, cols: cols([2, 4], { 0: { cellWidth: 16 }, 3: { halign: 'right' }, 5: { halign: 'center', cellWidth: 26 } }), fs: 7.8 }) + 3;
     const moTxt = [d.estKg > 0 ? `estiércoles y enmiendas ${kg(d.estKg)}${d.estMS > 0 ? ` (${kg(d.estMS)} de materia seca)` : ''}` : '', d.moKg > 0 ? `fertilizantes orgánicos sólidos ${kg(d.moKg)}` : ''].filter(Boolean).join('; ');
     y = para('Aportes totales a la unidad de producción', `Fertilizantes: N ${kg(d.totUP[0])}; P₂O₅ ${kg(d.totUP[1])}; K₂O ${kg(d.totUP[2])}. Materia orgánica aportada: ${moTxt || '0 kg'}.`, y);
@@ -754,8 +756,10 @@
         fila('Producción estimada · P (t/ha)', 'P'), fila('Extracciones del cultivo (tabla 5) · EX (kg N/t)', 'EX', 2),
         fila('S1 = P × EX (kg N/ha)', 'S1')
       ];
+      const aporteR6 = (b) => (b && b.planton ? `< ${b.planton}` : v(b, 'aporte'));
       y = tablaReg(o, { y, body, sub, head: ['1. ENTRADAS Y 2. SALIDAS DE N', 'ESTIMADO', cer ? 'CERRADO' : ''], cols: { 0: { cellWidth: o.AW - 60 }, 1: { cellWidth: 30, halign: 'right' }, 2: { cellWidth: 30, halign: 'right' } },
-        pie: ['Aporte de N mineral = S1 − (E1 + E2 + E3 + E4) (kg N/ha)', v(h.est, 'aporte'), cer ? v(h.cer, 'aporte') : ''] });
+        pie: ['Aporte de N mineral = S1 − (E1 + E2 + E3 + E4) (kg N/ha)', aporteR6(h.est), cer ? aporteR6(h.cer) : ''] });
+      if (h.est && h.est.planton) y = nota(o, `Plantón sin producción: no se calculan extracciones; el nitrógeno mineral aportado debe ser menor de ${h.est.planton} kg N/ha y año.`, y + 3);
       y = nota(o, `Balance estimado al inicio de la campaña${cer ? ' y cerrado al final con la producción y la dosis de riego reales' : '; el cerrado se completa al final con la producción real'}. La producción estimada se corrige con los datos reales y se tiene en cuenta en los siguientes balances. Un valor negativo de aporte significa que no hace falta N mineral. ${ORDEN}, Registro 6.`, y + 3);
       firmas(o, y + 4, d.autor);
     });
