@@ -2,7 +2,7 @@
 /* Planes de abonado · FG Agro — app de escritorio (Edge o Chrome en Windows).
    Fase 1: planes (fincas), analíticas compartidas, riego y balance de N con PDF estimado y cerrado.
    Los datos viven en OneDrive (carpeta «_App planes de abonado»), no en el código. */
-const APP_VERSION = '1.15.4';
+const APP_VERSION = '1.15.5';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1535,13 +1535,14 @@ function planesClienteMes(cli, campKey, i, d = db) {
 const informeHecho = (q, campKey, i) => { const inf = q.campanas[campKey].informes && q.campanas[campKey].informes[i]; return !!(inf && inf.fecha); };
 async function pedidosAuto(clientes, campKey, i, { forzarMarca = false } = {}) {
   const hechos = [];
+  hechos.sinProductos = []; // clientes completos sin abonos en el mes: no llevan hoja de pedido
   for (const cli of [...new Set(clientes)]) {
     if (!forzarMarca && !pedidoAutoDe(cli)) continue;
     const ps = planesClienteMes(cli, campKey, i);
     if (!ps.length || !ps.every((q) => informeHecho(q, campKey, i))) continue;
     const meses = [{ i, camp: campKey }];
     const d = datosPedidosCliente(cli, ps, meses);
-    if (!d.total.length) continue;
+    if (!d.total.length) { hechos.sinProductos.push(cli); continue; }
     const nombre = nombrePedido(cli, campKey, i);
     const blob = PDF.pedidos({ logo: logoCache, autor: db.config.autor || '', intervalo: textoIntervalo(meses), ...d });
     const reg = { fecha: new Date().toISOString(), ruta: null, pendiente: false };
@@ -1567,8 +1568,12 @@ function datosEstadoEnvio(d = db) {
       clientes: clis.map((cli) => {
         const ps = planesClienteMes(cli, campKey, i, d);
         const ped = ((d.pedidosAuto || {})[k] || {})[cli] || null;
+        const pa = !!((d.titulares || {})[cli] || {}).pedidoAuto;
+        // 1.15.5: si el cliente no lleva ningún abono ese mes no hay hoja de pedido; «Enviar planes» no la espera
+        let sinProductos = false;
+        if (pa && ps.length) { try { sinProductos = !datosPedidosCliente(cli, ps, [{ i, camp: campKey }]).total.length; } catch (e) { /* sin dato: se espera la hoja */ } }
         return {
-          cliente: cli, mxCli: (ps.find((q) => q.mxCli) || {}).mxCli || '', pedidoAuto: !!((d.titulares || {})[cli] || {}).pedidoAuto,
+          cliente: cli, mxCli: (ps.find((q) => q.mxCli) || {}).mxCli || '', pedidoAuto: pa, sinProductos,
           pedido: ped ? { archivo: ped.archivo, fecha: ped.fecha, pendiente: !!ped.pendiente } : null,
           planes: ps.map((q) => { const inf = (q.campanas[campKey].informes || {})[i] || {}; return { nombre: q.nombre, finca: q.finca || '', carpeta: q.carpeta || ((q.cliente || 'Sin cliente') + '/' + (q.finca || 'Sin finca')), archivo: limpio(nombreInforme(q, campKey, i)), fecha: inf.fecha || null, pendiente: !!inf.pendiente }; })
         };
@@ -1704,8 +1709,10 @@ function renderInformes(v) {
     const clis = [...new Set(conCamp.map((x) => x.p.cliente || 'Sin cliente'))].filter(pedidoAutoDe);
     try {
       const hechos = await pedidosAuto(clis, ui.camp, i);
-      const faltan = clis.filter((c) => !hechos.includes(c));
-      toast(hechos.length ? `Hojas de pedido creadas: ${hechos.join(', ')}${faltan.length ? ` · sin todos los informes: ${faltan.join(', ')}` : ''}` : 'Ningún cliente marcado tiene todos sus informes del mes', !hechos.length);
+      const sinP = hechos.sinProductos || [];
+      const faltan = clis.filter((c) => !hechos.includes(c) && !sinP.includes(c));
+      const txtSin = sinP.length ? ` · sin abonos este mes (no llevan hoja): ${sinP.join(', ')}` : '';
+      toast(hechos.length ? `Hojas de pedido creadas: ${hechos.join(', ')}${txtSin}${faltan.length ? ` · sin todos los informes: ${faltan.join(', ')}` : ''}` : sinP.length ? `Sin abonos este mes, no llevan hoja de pedido: ${sinP.join(', ')}` : 'Ningún cliente marcado tiene todos sus informes del mes', !hechos.length && !sinP.length);
     } catch (e) { toast('No se pudo crear: ' + (e.message || e), true); }
     escribirEstadoEnvio(); renderAll();
   };
