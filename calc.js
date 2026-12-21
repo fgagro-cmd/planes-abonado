@@ -100,6 +100,8 @@
   const DIAS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
   const num = (v) => { if (v === null || v === undefined || v === '') return null; const n = typeof v === 'number' ? v : parseFloat(String(v).replace(',', '.')); return Number.isFinite(n) ? n : null; };
+  // Producción y coeficiente de plantilla (20 t/ha · 6 kg N/t): marca de la importación y valores sin cambiar.
+  const dePlantillaProd = (camp) => !!(camp && camp.plantillaProd) && num(camp.produccionEst) === 20 && num(camp.coefExtraccion) === 6;
   const n0 = (v) => num(v) ?? 0;
   const medio = (r) => (Array.isArray(r) ? (r[0] + r[1]) / 2 : r);
   const r2 = (v, d = 2) => (v == null ? null : Math.round(v * 10 ** d) / 10 ** d);
@@ -286,7 +288,7 @@
     const campKey = Object.keys(plan.campanas || {}).find((k) => plan.campanas[k] === camp) || cfg.campKey;
     const ed = edad(plan, campKey), anioCult = ed != null ? ed + 1 : null;
     const hay = (v) => num(v) > 0;
-    const dePlantilla = !!camp.plantillaProd && num(camp.produccionEst) === 20 && num(camp.coefExtraccion) === 6;
+    const dePlantilla = dePlantillaProd(camp);
     const sinEst = !hay(camp.produccionEst) || dePlantilla;
     const sinProd = modo === 'cerrado' ? !hay(camp.produccionReal) && sinEst : sinEst;
     const planton = GRUPOS.includes(plan.grupo) && anioCult != null && anioCult <= (num(T.plantonHasta) ?? 3) && sinProd
@@ -469,7 +471,8 @@
     });
     if (!b.planton && !num(camp.produccionEst)) add('medio', 'Falta la producción estimada', 'balance');
     if (!b.planton && !num(camp.coefExtraccion)) add('medio', 'Falta el coeficiente de extracción', 'balance');
-    if (!b.planton && camp.plantillaProd) add('bajo', 'Producción y coeficiente de plantilla (20 t/ha · 6 kg N/t): revísalos', 'balance');
+    // 1.15.6: solo si siguen siendo los de plantilla; si se cambian, el aviso se va (la marca de la importación no basta).
+    if (!b.planton && dePlantillaProd(camp)) add('bajo', 'Producción y coeficiente de plantilla (20 t/ha · 6 kg N/t): revísalos', 'balance');
     if (!(camp.riego || []).some((m) => m && m.h && m.n)) add('medio', 'Sin horas ni riegos programados', 'riego');
     if (s && !s.plantilla && s.v && s.v.textura && plan.textura && texturaTabla(s.v.textura) !== texturaTabla(plan.textura)) add('bajo', `Textura distinta en el riego (${plan.textura}) y en la analítica (${s.v.textura})`, 'riego');
     if (!plan.marco || !n0(plan.marco.filas) || !n0(plan.marco.arboles)) add('medio', 'Falta el marco de plantación', 'finca');
