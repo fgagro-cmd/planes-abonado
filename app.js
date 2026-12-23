@@ -1887,7 +1887,6 @@ if (window.visualViewport) window.visualViewport.addEventListener('resize', () =
 document.addEventListener('scroll', (e) => { if (comboAbierto && !(e.target && e.target.classList && e.target.classList.contains('combo-lista'))) { const r = comboAbierto.inp.getBoundingClientRect(); const l = comboAbierto.lista; l.style.top = l.style.top ? (r.bottom + 4) + 'px' : ''; if (l.style.bottom) l.style.bottom = (window.innerHeight - r.top + 4) + 'px'; } }, true);
 
 /* ---------- PRODUCTOS ---------- */
-const RUTA_PRODUCTOS = 'Cuaderno de campo/Calculadoras Excel/Base de datos/Productos Gestion fertirrigacion.xlsx';
 function usosProducto(pr) {
   let n = 0;
   for (const p of db.planes) for (const c of Object.values(p.campanas || {})) for (const m of Object.values(c.fert || {})) for (const l of (m && m.lineas) || []) if (l.prodId === pr.id) n++;
@@ -1899,40 +1898,15 @@ function renderProductos(v) {
   const fam = { micro: 'Quelatos y micro', organico: 'Orgánicos', bio: 'Bioestimulantes y otros' };
   v.innerHTML = `<div class="card"><div class="row"><h2>Productos</h2><span class="spacer"></span>
       <input id="prQ" type="search" placeholder="Buscar…" value="${esc(ui.qProd || '')}" style="background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:6px 10px">
-      ${od !== 'no-disponible' ? '<button class="btn peq" id="prImp">Importar de mi Excel de productos</button>' : ''}<button class="btn peq" id="prVal">Formas de N y P${(() => { const n = productosSinValor().length; return n ? ` <span class="chip amb">${n}</span>` : ''; })()}</button><button class="btn peq p" id="prNuevo">+ Nuevo</button></div>
+      <button class="btn peq" id="prVal">Formas de N y P${(() => { const n = productosSinValor().length; return n ? ` <span class="chip amb">${n}</span>` : ''; })()}</button><button class="btn peq p" id="prNuevo">+ Nuevo</button></div>
     <p class="small muted">Riquezas en %. Tanque habitual: 1, 2 o especial (E). Los especiales que van en el mismo momento del mes comparten E; los orgánicos van en un E aparte.</p>
     ${db.productos.length ? `<div class="scroll-x"><table class="t"><tr><th>Producto</th><th class="n">N</th><th class="n">P2O5</th><th class="n">K2O</th><th class="n">CaO</th><th class="n">MgO</th><th class="n">S</th><th class="n">Fe</th><th class="n">Zn</th><th class="n">Mn</th><th class="n">Dens.</th><th>Tanque</th><th class="n">Usos</th><th>Maestro</th></tr>
     ${lista.map((x) => `<tr class="click" data-pr="${x.id}"><td><b>${esc(x.nombre)}</b>${x.activo === false ? ' <span class="chip">inactivo</span>' : ''}</td>${['n', 'p2o5', 'k2o', 'cao', 'mgo', 's', 'fe', 'zn', 'mn'].map((r) => `<td class="n">${x.riq[r] ? fmt(x.riq[r], x.riq[r] % 1 ? 1 : 0) : '<span class="muted">·</span>'}</td>`).join('')}<td class="n">${fmt(x.densidad, 2)}</td><td>${x.tanque === 'E' ? `<span class="chip azul">E · ${esc(fam[x.familia] || '')}</span>` : `<span class="chip">Tanque ${x.tanque}</span>`}</td><td class="n">${usosProducto(x)}</td><td class="small">${x.mxId ? esc(x.mxId) : '<span class="muted">–</span>'}</td></tr>`).join('')}</table></div>`
-    : `<div class="vacio"><p>Aún no hay productos. ${od !== 'no-disponible' ? 'Impórtalos de tu Excel <code>Productos Gestion fertirrigacion.xlsx</code>.' : 'Impórtalos desde el ordenador.'}</p></div>`}</div>`;
+    : `<div class="vacio"><p>Aún no hay productos. Añádelos con «+ Nuevo».</p></div>`}</div>`;
   const qi = $('#prQ', v); qi.oninput = () => { ui.qProd = qi.value; const pos = qi.selectionStart; renderProductos(v); const n = $('#prQ'); n.focus(); n.setSelectionRange(pos, pos); };
-  if ($('#prImp', v)) $('#prImp', v).onclick = importarProductos;
   $('#prNuevo', v).onclick = () => editarProducto(null);
   $('#prVal', v).onclick = () => completarValores(() => renderProductos(v));
   $$('[data-pr]', v).forEach((r) => { r.onclick = () => editarProducto(db.productos.find((x) => x.id === r.dataset.pr)); });
-}
-async function importarProductos() {
-  if (!(await asegurarOneDrive())) return;
-  let filas;
-  try {
-    const buf = await ALM.leerRuta(RUTA_PRODUCTOS);
-    const wb = XLSX.read(buf, { type: 'array' });
-    filas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
-  } catch (e) { toast('No encuentro ' + RUTA_PRODUCTOS + ' dentro de ' + ALM.nombreRaiz() + ': ' + (e.message || e), true); return; }
-  const nuevos = FERT.productosDesdeFilas(filas, uid);
-  const hab = FERT.tanquesHabituales(db);
-  let alta = 0, act = 0;
-  commit((d) => {
-    const porNom = new Map(d.productos.map((x) => [CALC.norm(x.nombre), x]));
-    for (const n of nuevos) {
-      const ya = porNom.get(CALC.norm(n.nombre));
-      if (ya) { ya.riq = n.riq; ya.densidad = n.densidad; if (n.notas && !ya.notas) ya.notas = n.notas; act++; continue; }
-      const t = hab.get(CALC.norm(n.nombre)); if (t) n.tanque = t;
-      if (IX) { const r = MX.buscarProducto(IX, n.nombre); if (r) n.mxId = r.p.id; }
-      d.productos.push(n); alta++;
-    }
-    asegurarFert(d);
-  });
-  toast(`${plural(alta, 'producto nuevo', 'productos nuevos')}${act ? `, ${act} actualizados` : ''}`);
 }
 function editarProducto(pr) {
   const nuevo = !pr;

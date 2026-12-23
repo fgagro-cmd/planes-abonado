@@ -25,8 +25,7 @@
     return 'bio';
   }
   /* ---------- Valor agronómico (RD 1311/2012, anexo III, sección C) ----------
-     N nítrico y amoniacal están en riq (no3, nh4). Ureico, orgánico y P2O5 soluble van en pr.agro, aparte de riq,
-     para que «Importar de mi Excel» no los borre. pr.trat = tipo de tratamiento ('' = cobertera). */
+     N nítrico y amoniacal están en riq (no3, nh4). Ureico, orgánico y P2O5 soluble van en pr.agro. pr.trat = tipo de tratamiento ('' = cobertera). */
   const TRATAMIENTOS = ['Cobertera', 'Fondo', 'Enmienda orgánica', 'Enmienda cálcica', 'Otra enmienda'];
   const tratamiento = (p) => (p && p.trat) || 'Cobertera';
   function valorAgro(p) {
@@ -52,37 +51,6 @@
     if (v.faltaP && p.tanque !== 'E') out.p2o5s = v.p2o5; // abonos solubles de los tanques 1 y 2
     return out;
   }
-  /* Lee la hoja del Excel de productos (filas como listas: cabecera + datos) */
-  function productosDesdeFilas(filas, uid) {
-    const cab = (filas[0] || []).map((c) => norm(c).replace(/[^a-z0-9]/g, ''));
-    const col = (n) => cab.indexOf(n);
-    const idx = { nombre: col('fertilizante'), n: col('n'), p2o5: col('p2o5'), k2o: col('k2o'), cao: col('cao'), mgo: col('mgo'), s: col('s'), fe: col('fe'), zn: col('zn'), mn: col('mn'), no3: col('no3'), nh4: col('nh4'), densidad: col('densidad'), obs: col('observaciones') };
-    const out = [], vistos = new Set();
-    for (const f of filas.slice(1)) {
-      const nombre = String(f[idx.nombre] ?? '').trim();
-      if (!nombre || vistos.has(norm(nombre))) continue;
-      vistos.add(norm(nombre));
-      const riq = {}; for (const r of RIQ) riq[r] = C.num(f[idx[r]]) || 0;
-      const obs = String(f[idx.obs] ?? '').trim();
-      out.push({ id: uid ? uid('pr') : 'pr' + out.length, nombre, riq, densidad: C.num(f[idx.densidad]) || 1, tanque: '1', familia: familiaPorNombre(nombre), notas: obs && obs !== 'Funciona' ? obs : '', mxId: null, activo: true });
-    }
-    return out;
-  }
-  /* Tanque habitual de cada producto según lo que Francis puso en los Excels (1, 2 o E) */
-  function tanquesHabituales(db) {
-    const cuenta = new Map();
-    for (const p of db.planes) for (const c of Object.values(p.campanas || {})) for (const m of (c.excel && c.excel.meses) || []) for (const l of m) {
-      const t = String(l.tanque || '').toUpperCase(); const k = norm(l.producto);
-      const v = t.startsWith('E') ? 'E' : t === '2' ? '2' : t === '1' || t === '3' ? '1' : null;
-      if (!v) continue;
-      if (!cuenta.has(k)) cuenta.set(k, { 1: 0, 2: 0, E: 0 });
-      cuenta.get(k)[v]++;
-    }
-    const out = new Map();
-    for (const [k, c] of cuenta) out.set(k, Object.entries(c).sort((a, b) => b[1] - a[1])[0][0]);
-    return out;
-  }
-
   /* ---------- Líneas del mes ---------- */
   const PERIODO_FIJO = (t) => { const k = norm(t).replace(/\s+/g, ' '); return k.replace(/^inico/, 'inicio').replace(/de mes|del mes/, 'mes').replace(/finales? de mes/, 'final mes'); };
   /* Tanque final de cada línea: el puesto a mano se respeta; los automáticos de E se agrupan por momento del mes y clase */
@@ -287,6 +255,6 @@
     return { nitrico: ACIDO_LIMPIEZA.nitrico[k] / 1000 * consumo, fosforico: ACIDO_LIMPIEZA.fosforico[k] / 1000 * consumo, consumo };
   }
 
-  const api = { diasDelMes, diaSemana, calendarioAuto, calendario, masDia, menosDia, acidoLimpieza, TRATAMIENTOS, tratamiento, valorAgro, propuestaAgro, RIQ, NUT, PERIODOS, indice, prodDe, familiaPorNombre, productosDesdeFilas, tanquesHabituales, tanques, cantidad, mes, hayFert, ufCampana, solucion, ajustar, fertDesdeExcel, arbHaReal };
+  const api = { diasDelMes, diaSemana, calendarioAuto, calendario, masDia, menosDia, acidoLimpieza, TRATAMIENTOS, tratamiento, valorAgro, propuestaAgro, RIQ, NUT, PERIODOS, indice, prodDe, familiaPorNombre, tanques, cantidad, mes, hayFert, ufCampana, solucion, ajustar, fertDesdeExcel, arbHaReal };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FERT = api;
 })(typeof window !== 'undefined' ? window : globalThis);
