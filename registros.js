@@ -51,7 +51,8 @@ function mesesIntervalo(r) {
 }
 const etiquetaMes = (x) => `${CALC.MESES[x.i]} ${x.camp}`;
 const textoIntervalo = (ms) => (ms.length ? (ms.length === 1 ? etiquetaMes(ms[0]) : `${etiquetaMes(ms[0])} – ${etiquetaMes(ms[ms.length - 1])}`) : '');
-const cabPlan = (p, camps) => [['Titular', p.titular || p.cliente], ['Unidad de producción', p.nombre], ['Finca', p.finca], ['Recintos SIGPAC', p.recintos || '–'], ['Superficie', `${fmt(p.superficie, 2)} ha`],
+const resumenRecintos = (p) => { const n = (p.sigpac || []).length; return n ? plural(n, 'recinto', 'recintos') : (p.recintos ? 'Ver debajo' : '–'); };
+const cabPlan = (p, camps) => [['Titular', p.titular || p.cliente], ['Hoja de cultivo', p.nombre], ['Finca', p.finca], ['Recintos SIGPAC', resumenRecintos(p)], ['Superficie', `${fmt(p.superficie, 2)} ha`],
   ['Cultivo', p.cultivo || p.tipoCultivo], ['Nº de árboles', fmt(p.arboles, 0)], ['Zona vulnerable', CALC.zvTxt(p)], ['Sistema de riego', 'Localizado (goteo)'], ['Campaña', camps]];
 
 function datosRegFert(p, meses) {
@@ -75,7 +76,7 @@ function datosRegFert(p, meses) {
   const ultima = [...meses].reverse().find((x) => p.campanas && p.campanas[x.camp]);
   const b = ultima ? CALC.balanceN(p, p.campanas[ultima.camp], analDePlan(p), 'estimado', cfg()) : null;
   const camps = [...new Set(meses.map((x) => x.camp))].join(', ');
-  return { cab: cabPlan(p, camps), meses: out, tot, permitido: b ? b.aporte : null, planton: !!(b && b.planton), campanas: camps };
+  return { cab: cabPlan(p, camps), recintos: CALC.recintosTxt(p), meses: out, tot, permitido: b ? b.aporte : null, planton: !!(b && b.planton), campanas: camps };
 }
 function datosRegRiego(p, meses) {
   const filas = []; let acum = 0; const tot = { n: 0, m3ha: 0, m3finca: 0, nec: 0 };
@@ -86,7 +87,7 @@ function datosRegRiego(p, meses) {
     filas.push({ mes: etiquetaMes(x), dias: rangosDias(cal.dias), n: f.n || 0, h: f.h ? `${hhmm(f.h)} h` : '–', m3ha: f.vApl, m3finca: f.vFinca, acum, nec: f.vTeo });
   }
   const ag = anal(p.analAgua);
-  return { cab: cabPlan(p, [...new Set(meses.map((x) => x.camp))].join(', ')).slice(0, 9), filas, tot,
+  return { cab: cabPlan(p, [...new Set(meses.map((x) => x.camp))].join(', ')).slice(0, 9), recintos: CALC.recintosTxt(p), filas, tot,
     sistema: `goteo, ${fmt(p.emisores, 0)} emisores por árbol de ${fmt(p.caudal, 1)} L/h, ${p.lineas || 1} línea${(p.lineas || 1) > 1 ? 's' : ''}`,
     agua: ag && !ag.plantilla ? `Analítica de agua: ${ag.nombre || ''} ${fechaEs(ag.fecha)}${ag.ref ? ' (ref. ' + ag.ref + ')' : ''}` : 'Sin analítica de agua de esta finca' };
 }
@@ -102,10 +103,11 @@ function datosPlanAnual(p, campKey) {
   const productos = [];
   CALC.MESES.forEach((mm, k) => { for (const l of FERT.mes(p, camp, k, ix).lineas) if (l.w > 0) productos.push([mm, l.prod ? l.prod.nombre : l.nombre, tipoProducto(l.prod), l.periodo || '', `${fmt(l.w, 1)} ${l.liquido ? 'L' : 'kg'}/ha`, fmt(l.uf.n, 1), fmt(l.uf.p2o5, 1), fmt(l.uf.k2o, 1)]); });
   const cab = cabPlan(p, campKey);
-  cab.splice(7, 0, ['Año de plantación', p.anioPlantacion || '–']);
+  cab.splice(1, 0, ['Unidad de producción', titularDe(p).up || `UP-01 – Explotación de ${p.titular || p.cliente}`]);
+  cab.splice(8, 0, ['Año de plantación', p.anioPlantacion || '–']);
   const conf = db.config.planAnual || {};
   return {
-    cab,
+    cab, sigpac: p.sigpac || [], recintos: CALC.recintosTxt(p),
     suelo: [['Analítica de suelo', s ? (s.origen === 'cartografia' ? `Cartografía de suelos (IMIDA)${s.ref ? ' · ' + s.ref : ''}` : `${fechaEs(s.fecha)}${s.ref ? ' · ' + s.ref : ''}`) : 'Sin analítica'], ['Materia orgánica', sv.mo != null ? `${fmt(sv.mo, 2)} %` : '–'], ['Nitratos (NO₃)', sv.no3 != null ? `${fmt(sv.no3, 0)} mg/kg` : '–'], ['Fósforo (P)', sv.p != null ? `${fmt(sv.p, 0)} mg/kg` : '–'], ['Potasio (K)', sv.k != null ? `${fmt(sv.k, 0)} mg/kg` : '–'], ['Textura', sv.textura || '–']],
     agua: [['Analítica de agua', w ? `${fechaEs(w.fecha)}${w.ref ? ' · ' + w.ref : ''}` : 'Sin analítica'], ['Nitratos (NO₃)', wv.no3 != null ? `${fmt(wv.no3, 1)} mg/L` : '–']],
     balance: [['E1. N mineral del suelo', fmt(b.E1, 1)], ['E2. Mineralización de la materia orgánica', fmt(b.E2, 1)], ['E3. Estiércoles y enmiendas', fmt(b.E3, 1)], ['E4. Agua de riego', fmt(b.E4, 1)], ['Total entradas', fmt(b.entradas, 1)], b.planton ? [`Plantón (año ${b.planton.anio}) sin producción`, '–'] : [`S1. Extracciones (${fmt(b.prod, 1)} t/ha × ${fmt(b.coef, 2)} kg N/t)`, fmt(b.S1, 1)], ['Aporte de N mineral permitido', b.planton ? `< ${fmt(b.aporte, 0)}` : fmt(b.aporte, 1)], ['N previsto en el plan', fmt(b.nAplicado, 1)], ...(p.vulnerable ? [['N orgánico total (límite 170 kg N/ha)', fmt(b.nOrgTotal, 1)]] : [])],
@@ -470,9 +472,7 @@ function datosRD(cliente, planes, campKey) {
 const reaDe = (cli) => ((db.titulares || {})[cli] || {}).rea || '';
 const nombreTitular = (cli, planes) => (planes.find((p) => p.titular) || {}).titular || cli;
 function recintosTxt(p) {
-  const rs = p.sigpac || [];
-  if (rs.length) return rs.map((r) => `${r.municipio || r.mun || ''} ${r.pol}-${r.par}-${r.rec}`.trim()).join('; ');
-  return p.recintos || '–';
+  return CALC.recintosTxt(p);
 }
 /* Registro 6: balance de N por hoja (estimado y, si hay producción real, cerrado) */
 function datosR6(cli, planes, campKey) {

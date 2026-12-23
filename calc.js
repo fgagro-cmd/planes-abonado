@@ -487,6 +487,15 @@
     return out;
   }
 
-  const api = { maxAntiguedad, antiguedadLegal, tipoZV, zvTxt, utaPlanes, CLASES_TEXTURA, claseTextura, relCN, MESES, GRUPOS, TEXTURAS, CULTIVOS, NUTRIENTES, aportesAgua, edad, sumaReparto, necesidades, TABLAS, ETO_MULA, KC, DIAS, num, n0, medio, r2, norm, texturaTabla, texturaRiego, fA, fB, nHumus, suelo, agua, riego, balanceN, aportesEstiercol, avisos, edadAnios };
+  /* Referencia SIGPAC completa (prov:mun:agr:zona:pol:parc:rec). Si falta provincia o municipio no se inventa: polígono, parcela y recinto. */
+  const refSigpac = (r) => {
+    const v = (x, d) => (x == null || String(x).trim() === '' ? d : String(x).trim());
+    if (!v(r.prov, '') || !v(r.mun, '')) return `Pol. ${v(r.pol, '–')} · Parc. ${v(r.par, '–')} · Rec. ${v(r.rec, '–')}`;
+    return [v(r.prov), v(r.mun), v(r.agr, '0'), v(r.zona, '0'), v(r.pol, '–'), v(r.par, '–'), v(r.rec, '–')].join(':');
+  };
+  /* Recintos de la hoja de cultivo en texto: los de la tabla y, si no hay, la casilla antigua */
+  const recintosTxt = (p) => ((p.sigpac || []).length ? p.sigpac.map(refSigpac).join('; ') : p.recintos || '–');
+
+  const api = { refSigpac, recintosTxt, maxAntiguedad, antiguedadLegal, tipoZV, zvTxt, utaPlanes, CLASES_TEXTURA, claseTextura, relCN, MESES, GRUPOS, TEXTURAS, CULTIVOS, NUTRIENTES, aportesAgua, edad, sumaReparto, necesidades, TABLAS, ETO_MULA, KC, DIAS, num, n0, medio, r2, norm, texturaTabla, texturaRiego, fA, fB, nHumus, suelo, agua, riego, balanceN, aportesEstiercol, avisos, edadAnios };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CALC = api;
 })(typeof window !== 'undefined' ? window : globalThis);

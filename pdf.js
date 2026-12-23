@@ -34,7 +34,8 @@
         ['Titular', plan.titular || plan.cliente || '-', 'Campaña', String(campKey)],
         ['Finca', plan.finca || '-', 'Cultivo', plan.cultivo || '-'],
         ['Superficie', `${f(plan.superficie, 2)} ha`, 'Nº de árboles', f(plan.arboles, 0)],
-        ['Zona vulnerable', CALC.zvTxt(plan), 'Recintos', plan.recintos || '-'],
+        ['Zona vulnerable', CALC.zvTxt(plan), 'Hoja de cultivo', plan.nombre || '-'],
+        ['Recintos SIGPAC', { content: CALC.recintosTxt(plan), colSpan: 3 }],
         ['Análisis de suelo', refAn(s), 'Análisis de agua', refAn(w)],
         ['Análisis de estiércol', (anal.estiercoles || []).length ? anal.estiercoles.map(refAn).join('; ') : 'No aplica', cerrado ? 'Fecha de cierre' : 'Fecha', fecha(new Date().toISOString())]
       ]
@@ -174,7 +175,15 @@
   function gota(doc, x, y, s, color) { doc.setFillColor(...color); doc.circle(x, y + s * 0.18, s * 0.42, 'F'); doc.triangle(x - s * 0.4, y + s * 0.05, x + s * 0.4, y + s * 0.05, x, y - s * 0.6, 'F'); }
   function aviso(doc, x, y, s, color) { doc.setDrawColor(...color); doc.setLineWidth(0.45); doc.setLineJoin('round'); doc.triangle(x, y - s * 0.5, x - s * 0.55, y + s * 0.45, x + s * 0.55, y + s * 0.45, 'S'); doc.line(x, y - s * 0.12, x, y + s * 0.15); doc.circle(x, y + s * 0.3, 0.12, 'F'); }
 
+  /* La página 1 se compacta lo necesario (niveles 0 a 2) para que Observaciones y recintos quepan enteros. */
   function informe(d) {
+    let r;
+    for (const nivel of [0, 1, 2]) { r = informeNivel(d, nivel); if (r.cabe) break; }
+    if (!r.cabe) r = informeNivel(d, 0); // ni compactando: diseño normal y el bloque entero en la página 2
+    return r.doc.output('blob');
+  }
+  function informeNivel(d, nv) {
+    let cabe = true;
     const { jsPDF } = root.jspdf;
     const doc = new jsPDF({ unit: 'mm', format: 'a4' });
     const K = mk(doc), { t, ancho, lineas, caja, titulo } = K;
@@ -222,7 +231,7 @@
     kpi(M, y + 17, 'Agua este mes', num(d.aguaMes, 0), 'm³', C.azulF, C.azulT2, C.azulT);
     kpi(M + kw + 2.6, y + 17, 'Agua en la campaña', num(d.aguaAnio, 0), 'm³', C.azulF, C.azulT2, C.azulT);
     // calendario con círculos
-    const cal = d.cal, filas = Math.ceil((cal.primerDia + cal.total) / 7), cw = (colR - 6) / 7, rh = 7.4;
+    const cal = d.cal, filas = Math.ceil((cal.primerDia + cal.total) / 7), cw = (colR - 6) / 7, rh = [7.4, 6.7, 6.3][nv];
     const ch = 9 + filas * rh + 1;
     caja(colR0, y, colR, ch, null, 3.4, C.borde);
     'LMXJVSD'.split('').forEach((l, k) => t(l, colR0 + 3 + cw * k + cw / 2, y + 6, { f: 'b', s: 7.2, c: k >= 5 ? C.rojo : C.gris, al: 'center' }));
@@ -235,7 +244,7 @@
     }
     doc.setFillColor(...C.azulD); doc.circle(colR0 + 1.6, y + ch + 3.4, 1.3, 'F');
     t('día de riego', colR0 + 4.2, y + ch + 4.4, { s: 7.2, c: C.gris });
-    y = Math.max(y + 31.5, y + ch + 6) + 6;
+    y = Math.max(y + 31.5, y + ch + 6) + [6, 3, 2][nv];
 
     // Fertirrigación
     titulo('Fertirrigación', M, y); y += 2;
@@ -245,7 +254,7 @@
     doc.autoTable({
       startY: y, margin: { left: M, right: M }, theme: 'plain',
       head: [['', 'PRODUCTO', 'POR PLANTA', 'POR RIEGO', 'RIEGOS', 'PERIODO', 'TANQUE']], body: filasT,
-      styles: { font: fn.n[0], fontStyle: fn.n[1], fontSize: 9.2, textColor: C.tinta, cellPadding: { top: 2.1, bottom: 2.1, left: 2, right: 2 }, valign: 'middle', fillColor: C.claro2, lineWidth: 0 },
+      styles: { font: fn.n[0], fontStyle: fn.n[1], fontSize: [9.2, 9, 8.6][nv], textColor: C.tinta, cellPadding: { top: [2.1, 1.5, 1.1][nv], bottom: [2.1, 1.5, 1.1][nv], left: 2, right: 2 }, valign: 'middle', fillColor: C.claro2, lineWidth: 0 },
       headStyles: { font: fn.b[0], fontStyle: fn.b[1], fontSize: 7, textColor: C.gris, fillColor: [255, 255, 255], cellPadding: { top: 1, bottom: 1.6, left: 2, right: 2 } },
       columnStyles: { 0: { cellWidth: 7 }, 1: { font: fn.b[0], fontStyle: fn.b[1] }, 2: { halign: 'right', cellWidth: 24 }, 3: { halign: 'right', cellWidth: 24, font: fn.b[0], fontStyle: fn.b[1] }, 4: { halign: 'right', cellWidth: 16 }, 5: { cellWidth: 30 }, 6: { cellWidth: 26 } },
       didParseCell: (h) => { if (h.section === 'head' && [2, 3, 4].includes(h.column.index)) h.cell.styles.halign = 'right'; if (h.section === 'body' && h.column.index === 6) h.cell.styles.textColor = h.cell.styles.fillColor; },
@@ -265,11 +274,11 @@
     y = doc.lastAutoTable.finalY + 2.5;
     const notaDep = lineas('Depósito 1: fertilizantes sin calcio · Depósito 2: sin sulfatos ni fosfatos · Depósito E: aportes especiales. Con menos depósitos, vaciar y limpiar bien antes de cada mezcla.', AN, 'n', 6.6);
     t(notaDep, M, y + 1, { s: 6.6, c: C.gris });
-    y += 1 + notaDep.length * 3.3 + 6;
+    y += 1 + notaDep.length * 3.3 + [6, 4, 2.5][nv];
 
     // Abono total + unidades fertilizantes
     const nTot = Math.max(d.totales.length, 1), hTot = 7 + nTot * 6.1, hUF = 7 + 26;
-    if (y + Math.max(hTot, hUF) + 30 > 284) { piePag(); doc.addPage(); y = 16; }
+    if (y + Math.max(hTot, hUF) + 30 > 284) { cabe = false; piePag(); doc.addPage(); y = 16; }
     const cL = AN * 0.45, cR0 = M + cL + 8, cR = D - cR0;
     titulo('Abono total del mes', M, y); titulo('Unidades fertilizantes del mes', cR0, y);
     let yy = y + 4;
@@ -288,22 +297,43 @@
       t(n, cx, cy + 11.5, { f: 's', s: 7.6, c: C.gris, al: 'center' });
     });
     t('kg de unidades fertilizantes por hectárea', cR0, y + 31.5, { s: 6.8, c: C.gris2 });
-    y = Math.max(yy, y + 33) + 6;
+    y = Math.max(yy, y + 33) + [6, 4.5, 4][nv];
 
-    // Observaciones
+    // Observaciones y recintos SIGPAC
     const obs = [];
     if (d.obs) obs.push(d.obs);
     if (d.acido) obs.push(`En caso de necesidad, la dosis de ácido nítrico/ácido fosfórico para limpieza de goteros es de ${num(d.acido.nitrico, 1)} L de nítrico o ${num(d.acido.fosforico, 1)} L de fosfórico. Inyectar durante 1 hora. Después abrir las mangueras. Se recomienda una vez al mes.`);
-    if (d.recintos) obs.push(`Esta unidad de producción incluye los siguientes recintos: ${d.recintos}`);
-    if (obs.length) {
-      const ls = obs.map((o) => lineas(o, AN - 12, 'n', 9));
-      const h = ls.reduce((s, l) => s + l.length * 4.45 + 1.6, 0) + 5;
-      if (y + 6 + h > 284) { piePag(); doc.addPage(); y = 16; }
-      titulo('Observaciones', M, y); y += 3;
+    const rs = d.sigpac || [];
+    if (!rs.length && d.recintos) obs.push(`Esta hoja de cultivo incluye los siguientes recintos: ${d.recintos}`);
+    if (obs.length || rs.length) {
+      const fs = [9, 8.6, 8.2][nv], il = [4.45, 4.1, 3.8][nv], sep = [1.6, 1.1, 0.8][nv], fr = [4.3, 3.8, 3.5][nv];
+      const ls = obs.map((o) => lineas(o, AN - 12, 'n', fs));
+      const hTxt = ls.reduce((s, l) => s + l.length * il + sep, 0);
+      const ng = rs.length > 6 ? 3 : rs.length > 2 ? 2 : 1, nf = Math.ceil(rs.length / ng), hRec = rs.length ? 9 + nf * fr : 0;
+      const h = hTxt + hRec + [5, 4, 3.5][nv];
+      if (y + 3 + h > 284) { cabe = false; piePag(); doc.addPage(); y = 16; }
+      titulo('Observaciones', M, y); y += [3, 2.4, 2][nv];
       doc.setFillColor(...C.claro2); doc.roundedRect(M, y, AN, h, 2.6, 2.6, 'F');
       doc.setFillColor(...C.verde2); doc.rect(M, y, 1.4, h, 'F');
-      let oy = y + 6;
-      for (const l of ls) { t(l, M + 6, oy, { s: 9 }); oy += l.length * 4.45 + 1.6; }
+      let oy = y + [6, 5, 4.4][nv];
+      for (const l of ls) { t(l, M + 6, oy, { s: fs }); oy += l.length * il + sep; }
+      if (rs.length) {
+        const tot = rs.every((r) => +r.sup) ? rs.reduce((s, r) => s + +r.sup, 0) : 0; // sin total si falta alguna superficie
+        t(`Recintos SIGPAC de esta hoja de cultivo: ${rs.length}${tot ? ` · ${num(tot, 4)} ha` : ''}`, M + 6, oy + 0.6, { f: 's', s: fs, c: C.verde });
+        oy += 4.6;
+        const gw = Math.min(70, (AN - 10 - (ng - 1) * 8) / ng);
+        for (let g = 0; g < ng; g++) {
+          const parte = rs.slice(g * nf, (g + 1) * nf); if (!parte.length) break;
+          const x0 = M + 6 + g * (gw + 8), xs = x0 + gw, cab = { f: 'b', s: 5.8, c: C.gris };
+          t('PROV:MUN:AGR:ZONA:POL:PARC:REC', x0, oy, cab); t('HA', xs, oy, { ...cab, al: 'right' });
+          doc.setDrawColor(...C.borde); doc.setLineWidth(0.3); doc.line(x0, oy + 1.2, xs, oy + 1.2);
+          parte.forEach((r, k) => {
+            const yy3 = oy + 1.2 + fr * k + fr * 0.76, s = fs - 0.6;
+            t(CALC.refSigpac(r), x0, yy3, { s });
+            t(r.sup ? num(r.sup, 4) : '–', xs, yy3, { s, al: 'right' });
+          });
+        }
+      }
       y += h;
     }
     piePag();
@@ -431,7 +461,7 @@
     if (tel) t(tel, W / 2 - 30, 279, { s: 8.6, al: 'center' });
     if (mail) t(mail, W / 2 + 30, 279, { s: 8.6, al: 'center' });
     piePag();
-    return doc.output('blob');
+    return { doc, cabe };
   }
 
 
@@ -460,9 +490,17 @@
       x = M + c * (w + gap); const yy = y + fila * 13;
       K.caja(x, yy, w, 11.2, C.claro, 2.2);
       K.t(String(l).toUpperCase(), x + 2.6, yy + 4, { f: 's', s: 6.2, c: C.gris, cs: 0.2 });
-      K.t(K.lineas(v == null || v === '' ? '–' : String(v), w - 5, 's', 8.6)[0], x + 2.6, yy + 8.6, { f: 's', s: 8.6 });
+      const tx = v == null || v === '' ? '–' : String(v); let fs = 8.6;
+      while (fs > 6.2 && K.ancho(tx, 's', fs) > w - 5) fs -= 0.3; // letra más pequeña antes que cortar el texto
+      K.t(K.lineas(tx, w - 5, 's', fs)[0], x + 2.6, yy + 8.6, { f: 's', s: fs });
     });
     return y + (fila + 1) * 13 + 2;
+  }
+  /* Recintos de la hoja de cultivo: línea completa bajo los datos (en un recuadro se cortarían) */
+  function recintosReg(o, txt, y) {
+    if (!txt || txt === '–') return y;
+    const { K } = o, ls = K.lineas(`Recintos SIGPAC (prov:mun:agr:zona:pol:parc:rec): ${txt}`, o.AW, 'n', 7.6);
+    K.t(ls, M, y + 1.6, { s: 7.6 }); return y + ls.length * 3.75 + 2;
   }
   function tablaReg(o, { y, head, body, cols = {}, sub = [], pie = null, fs = 8.2 }) {
     const { doc, K } = o, fn = K.fam;
@@ -499,7 +537,7 @@
     d.planes.forEach((p, k) => {
       if (k) doc.addPage();
       let y = cabReg(o, 'Registro de fertilización · RD 1051/2022', d.intervalo, d.logo);
-      y = datosReg(o, p.cab, y, 5);
+      y = recintosReg(o, p.recintos, datosReg(o, p.cab, y, 5));
       const body = [], sub = [];
       for (const m of p.meses) {
         for (const l of m.lineas) body.push([l.fecha, l.producto, l.tipo, l.riqueza, l.dosis, l.total, n1(l.uf[0]), n1(l.uf[1]), n1(l.uf[2]), 'Fertirrigación']);
@@ -528,7 +566,7 @@
     d.planes.forEach((p, k) => {
       if (k) doc.addPage();
       let y = cabReg(o, 'Registro de riego', d.intervalo, d.logo);
-      y = datosReg(o, p.cab, y, 3);
+      y = recintosReg(o, p.recintos, datosReg(o, p.cab, y, 3));
       const body = p.filas.map((f) => [f.mes, f.dias, String(f.n || 0), f.h, n0_(f.m3ha), n0_(f.m3finca), n0_(f.acum), n0_(f.nec), f.nec ? `${n0_(f.m3ha / f.nec * 100)} %` : '–']);
       y = tablaReg(o, {
         y, body, fs: 8,
@@ -550,7 +588,15 @@
     d.planes.forEach((p, k) => {
       if (k) doc.addPage();
       let y = cabReg(o, 'Plan de abonado · RD 1051/2022', `Campaña ${d.campana}`, d.logo);
-      y = datosReg(o, p.cab, y, 4);
+      y = datosReg(o, p.cab, y, 3);
+      if (p.sigpac && p.sigpac.length) {
+        const rs = p.sigpac, tot = rs.every((r) => +r.sup) ? rs.reduce((s, r) => s + +r.sup, 0) : null, nf = Math.ceil(rs.length / 2);
+        y = sec('Recintos SIGPAC de la hoja de cultivo', y);
+        y = tablaReg(o, { y, fs: 7.8, head: ['PROV:MUN:AGR:ZONA:POL:PARC:REC', 'HA', '', 'PROV:MUN:AGR:ZONA:POL:PARC:REC', 'HA'],
+          body: Array.from({ length: nf }, (_, i) => [rs[i], rs[i + nf]].flatMap((r, c) => [...(c ? [''] : []), r ? CALC.refSigpac(r) : '', r ? (r.sup ? num(r.sup, 4) : '–') : ''])),
+          cols: { 1: { halign: 'right', cellWidth: 22 }, 2: { cellWidth: 10 }, 4: { halign: 'right', cellWidth: 22 } },
+          pie: tot ? [`Total: ${rs.length} ${rs.length === 1 ? 'recinto' : 'recintos'} · ${num(tot, 4)} ha`, '', '', '', ''] : null }) + 4;
+      } else y = recintosReg(o, p.recintos, y);
       y = sec('1 · Analíticas', y);
       y = datosReg(o, [...p.suelo, ...p.agua], y, 4);
       y = sec('2 · Balance de nitrógeno (estimado)', y);
@@ -740,8 +786,9 @@
     d.hojas.forEach((h, k) => {
       if (k) doc.addPage();
       let y = cabReg(o, 'Registro 6 · Balance de nitrógeno', `${h.nombre} · ${d.campana}`, d.logo);
-      y = datosReg(o, [['Código REA', d.rea], ['Titular', d.titular], ['Cultivo', h.cultivo], ['Nº ha', `${n2(h.ha)} ha`], ['Referencias SIGPAC', h.sigpac], ['Sistema de riego', h.riego],
+      y = datosReg(o, [['Código REA', d.rea], ['Titular', d.titular], ['Cultivo', h.cultivo], ['Nº ha', `${n2(h.ha)} ha`], ['Hoja de cultivo', h.nombre], ['Sistema de riego', h.riego],
         ['Líneas de portaemisores', h.lineas], ['Periodo de cultivo', h.periodo], ['Enmienda orgánica', h.enmienda], ['Origen del agua de riego', h.agua], ['Zona vulnerable', h.zv]], y, 3);
+      y = recintosReg(o, h.sigpac, y);
       const cer = !!h.cer, v = (b, key, dd = 1) => (b ? num(b[key], dd) : '–');
       const fila = (t, key, dd = 1) => [t, v(h.est, key, dd), cer ? v(h.cer, key, dd) : ''];
       const sub = [3, 6, 9, 12, 15], body = [

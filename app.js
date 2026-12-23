@@ -2,7 +2,7 @@
 /* Planes de abonado · FG Agro — app de escritorio (Edge o Chrome en Windows).
    Fase 1: planes (fincas), analíticas compartidas, riego y balance de N con PDF estimado y cerrado.
    Los datos viven en OneDrive (carpeta «_App planes de abonado»), no en el código. */
-const APP_VERSION = '1.15.6';
+const APP_VERSION = '1.16.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -613,7 +613,7 @@ function tabFinca(el, p) {
       ${campo('Cultivo (texto del informe)', 'p.cultivo', p.cultivo, { tipo: 'txt' })}
       ${campo('Tipo de cultivo', 'p.tipoCultivo', p.tipoCultivo, { tipo: 'txt', opciones: cultOps })}
       ${campo('Grupo (Kc y tablas)', 'p.grupo', p.grupo, { tipo: 'txt', opciones: CALC.GRUPOS })}
-      ${campo('Recintos SIGPAC', 'p.recintos', p.recintos, { tipo: 'txt' })}
+      ${(p.sigpac || []).length ? '' : campo('Recintos SIGPAC (texto)', 'p.recintos', p.recintos, { tipo: 'txt', auto: 'Al rellenar la tabla de recintos de abajo, esta casilla se oculta y los PDF usan la tabla' })}
       ${campo('Año de plantación', 'p.anioPlantacion', p.anioPlantacion, { ph: 'p. ej. 2016', auto: CALC.edad(p, ui.camp) != null ? `${CALC.edad(p, ui.camp)} años en ${esc(ui.camp)}` : 'Para calcular la edad de cada campaña' })}
       ${campo('Superficie (ha)', 'p.superficie', p.superficie)}
       ${campo('Nº de árboles', 'p.arboles', p.arboles, { auto: p.superficie && p.arboles ? fmt(p.arboles / p.superficie, 0) + ' árboles/ha reales' : '' })}
@@ -1480,7 +1480,7 @@ function datosInforme(p, campKey, i) {
     plan: p, anio: campKey, mes: i, logo: logoCache, cliente: p.titular || p.cliente, cultivo: p.cultivo || p.tipoCultivo,
     riego: { n: rg.n || 0, h: rg.h || 0 }, cal: FERT.calendario(p, camp, campKey, i), arboles: p.arboles, superficie: p.superficie, vulnerable: !!p.vulnerable,
     lineas, totales: [...tot.values()], ufMes: m.uf, aguaMes: rg.vFinca, aguaAnio: r.totFinca,
-    obs: (camp.fert && camp.fert[i] && camp.fert[i].obs) || '', acido: FERT.acidoLimpieza(p, A.agua), recintos: p.recintos || '',
+    obs: (camp.fert && camp.fert[i] && camp.fert[i].obs) || '', acido: FERT.acidoLimpieza(p, A.agua), recintos: p.recintos || '', sigpac: p.sigpac || [],
     textos: { fito: (t.fito || {})[p.grupo] || '', general: t.general || '' },
     vistazo: {
       uf12, agua12: r.filas.map((f) => f.vApl || 0), nAcum: acum, nTotal: total,
