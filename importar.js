@@ -151,10 +151,19 @@
 
   /* Junta lo leído de varios Excels con lo que ya hay. Analíticas iguales se guardan una sola vez.
      Las de suelo repetidas en varias fincas, y las de agua repetidas en muchos clientes, se marcan «de plantilla». */
-  function juntar(db, leidos, { sustituir = false, uid } = {}) {
+  /* Finca ya creada en la app: por la carpeta de OneDrive o por cliente + finca (también las de baja) */
+  function fincasEnApp(db) {
+    const s = new Set();
+    for (const q of db.planes) { if (q.carpeta) s.add(C.norm(q.carpeta)); s.add(C.norm((q.cliente || '') + '/' + (q.finca || ''))); if (q.origen && q.origen.ruta) s.add(C.norm(q.origen.ruta.split('/').slice(0, -1).join('/'))); }
+    return s;
+  }
+  const carpetaDeRuta = (ruta) => C.norm(String(ruta || '').split('/').slice(0, -1).join('/'));
+  /* Solo AÑADE fincas nuevas. Nunca cambia ni sustituye un plan o una analítica que ya esté en la app (1.17). */
+  function juntar(db, leidos, { uid } = {}) {
+    const yaEstan = fincasEnApp(db), analPrevias = new Set(db.analiticas.map((a) => a.id));
     const nuevoId = uid || ((p) => p + Math.random().toString(36).slice(2, 9));
     const porClave = new Map(db.analiticas.map((a) => [a.clave || claveAnal(a), a]));
-    const res = { nuevos: 0, sustituidos: 0, saltados: 0, analNuevas: 0 };
+    const res = { nuevos: 0, saltados: 0, analNuevas: 0 };
     const usoSuelo = new Map(), usoAgua = new Map();
     const analDe = (x, nombreDef) => {
       if (!x) return null;
@@ -168,27 +177,20 @@
     };
     for (const l of leidos) {
       const p = l.plan;
-      const i = db.planes.findIndex((q) => q.id === p.id);
-      if (i >= 0 && !sustituir) { res.saltados++; continue; }
+      if (db.planes.some((q) => q.id === p.id) || yaEstan.has(C.norm(p.carpeta)) || yaEstan.has(C.norm((p.cliente || '') + '/' + (p.finca || '')))) { res.saltados++; continue; }
       const s = analDe(l.suelo, 'Suelo ' + (p.finca || p.cliente));
       const w = analDe(l.agua, 'Agua ' + (p.finca || p.cliente));
       p.analSuelo = s ? s.id : null; p.analAgua = w ? w.id : null;
       const camp = p.campanas[p.campanaActual];
       camp.estiercoles = l.estiercoles.map((e) => ({ analId: analDe(e.anal, 'Estiércol ' + (p.finca || p.cliente)).id, dosis: e.dosis, anio: e.anio }));
-      if (i >= 0) {
-        const viejo = db.planes[i];
-        p.mxCli = viejo.mxCli; p.mxFin = viejo.mxFin; p.tipoCultivo = viejo.tipoCultivo; p.lineas = viejo.lineas; p.campoCartagena = viejo.campoCartagena;
-        if (p.vulnerable && viejo.zv) p.zv = viejo.zv;
-        p.campanas = { ...viejo.campanas, ...p.campanas };
-        db.planes[i] = p; res.sustituidos++;
-      } else { db.planes.push(p); res.nuevos++; }
+      db.planes.push(p); res.nuevos++;
     }
     for (const p of db.planes) {
       if (p.analSuelo) { if (!usoSuelo.has(p.analSuelo)) usoSuelo.set(p.analSuelo, new Set()); usoSuelo.get(p.analSuelo).add(p.carpeta); }
       if (p.analAgua) { if (!usoAgua.has(p.analAgua)) usoAgua.set(p.analAgua, new Set()); usoAgua.get(p.analAgua).add(p.cliente); }
     }
     for (const a of db.analiticas) {
-      if (a.plantillaRevisada) continue;
+      if (a.plantillaRevisada || analPrevias.has(a.id)) continue;
       if (a.tipo === 'suelo' && (usoSuelo.get(a.id) || new Set()).size > 1) a.plantilla = true;
       if (a.tipo === 'agua' && (usoAgua.get(a.id) || new Set()).size > 5) a.plantilla = true;
       if (a.plantilla && !/plantilla/i.test(a.nombre)) a.nombre = (a.tipo === 'suelo' ? 'Suelo' : 'Agua') + ' de la plantilla' + (a.ref ? ' · ' + a.ref : '');
@@ -246,6 +248,6 @@
     return cambio;
   }
 
-  const api = { HOJAS, asegurarRepartos, leerLibro, adivinarCultivo, juntar, claveAnal, hash, fecha };
+  const api = { HOJAS, asegurarRepartos, leerLibro, adivinarCultivo, juntar, fincasEnApp, carpetaDeRuta, claveAnal, hash, fecha };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.IMP = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -434,9 +434,9 @@ function renderPlanes(v) {
     const pc = od !== 'no-disponible';
     v.innerHTML = `<div class="card vacio"><h2>Todavía no hay planes</h2>
       ${pc ? `<p>Importa tus Excels «Gestion Fertirrigacion v5» de la carpeta Clientes de OneDrive. La app lee las analíticas, el riego y el balance de N de cada uno, sin tocarlos.</p>
-      <div class="row" style="justify-content:center"><button class="btn p" id="vImp">Importar mis Excels</button><button class="btn" id="vV10">Traer los datos de la versión 1.0</button><button class="btn" id="vNuevo">Crear un plan a mano</button></div>`
-      : `<p>Importa los Excels desde el ordenador (Ajustes → Importar los Excels). En cuanto termine, los planes aparecerán aquí.</p><div class="row" style="justify-content:center"><button class="btn" id="vRec">Volver a mirar</button><button class="btn" id="vNuevo">Crear un plan a mano</button></div>`}</div>`;
-    if (pc) { $('#vImp').onclick = abrirImportar; $('#vV10').onclick = traerV10; } else $('#vRec').onclick = () => recargar();
+      <div class="row" style="justify-content:center"><button class="btn p" id="vImp">Importar mis Excels</button><button class="btn" id="vNuevo">Crear un plan a mano</button></div>`
+      : `<p>Importa los Excels desde el ordenador (Ajustes → Importar fincas nuevas de Excel). En cuanto termine, los planes aparecerán aquí.</p><div class="row" style="justify-content:center"><button class="btn" id="vRec">Volver a mirar</button><button class="btn" id="vNuevo">Crear un plan a mano</button></div>`}</div>`;
+    if (pc) { $('#vImp').onclick = abrirImportar; } else $('#vRec').onclick = () => recargar();
     $('#vNuevo').onclick = nuevoPlan; return;
   }
   const q = CALC.norm(ui.q);
@@ -1050,17 +1050,6 @@ function verPdf(blob, nombre) {
 }
 
 /* Datos de la versión 1.0 (guardados en OneDrive) → Drive */
-async function traerV10() {
-  if (!(await asegurarOneDrive())) return;
-  let d;
-  try { d = await ALM.cargar(); } catch (e) { toast(e.message || String(e), true); return; }
-  if (!d || !d.planes) { toast('No hay datos de la versión 1.0 en esta carpeta', true); return; }
-  if (db.planes.length && !confirm(`Drive ya tiene ${db.planes.length} planes. ¿Sustituirlos por los ${d.planes.length} de la versión 1.0?`)) return;
-  const logo = await ALM.logo();
-  commit(() => { db = migrar(d); if (logo && !db.config.logo) db.config.logo = logo; IMP.asegurarRepartos(db); asegurarFert(db); asegurarRepartosGuia(db); });
-  prepararVista(); renderAll();
-  toast(`${plural(d.planes.length, 'plan traído', 'planes traídos')} de la versión 1.0`);
-}
 
 /* ---------- Gráfica de barras por mes (kg UF/ha o %) ---------- */
 const NUT_TXT = ['N', 'P2O5', 'K2O', 'CaO', 'MgO'];
@@ -2126,7 +2115,7 @@ function renderAjustes(v) {
       ${pendientesOneDrive() ? `<div class="aviso" style="display:block;margin-bottom:8px"><b>PDF pendientes de pasar a OneDrive:</b><ul style="margin:4px 0 0 18px;padding:0">${regsPendientes().map((x) => `<li>${esc(x.p.nombre)} · ${esc(x.txt)} · hecho el ${fechaEs(x.reg.fecha)}</li>`).join('')}</ul><span class="small muted">Se pasan solos cuando el ordenador tiene la app abierta con OneDrive conectado.</span></div>` : ''}
       ${od === 'no-disponible' ? `<p class="small">En este equipo no se puede usar la carpeta de OneDrive. Los PDF que hagas aquí quedan en Drive y el ordenador los pasa solo a la carpeta de cada cliente. ${pendientesOneDrive() ? `<b>Pendientes ahora: ${pendientesOneDrive()}.</b>` : ''}</p>`
       : `<p class="small">Carpeta <b>${esc(ALM.nombreRaiz() || '—')}</b> ${od === 'listo' ? '<span class="chip v">Conectada</span>' : '<span class="chip amb">Sin conectar</span>'}. Se usa para importar los Excels de <b>Clientes</b> y guardar los PDF en la carpeta de cada cliente y finca. ${pendientesOneDrive() ? `<b>PDF de la tablet pendientes: ${pendientesOneDrive()}.</b>` : ''}</p>
-      <div class="row"><button class="btn" id="aOd">${od === 'listo' ? 'Cambiar de carpeta' : od === 'pedir-permiso' ? 'Conectar' : 'Elegir carpeta Asesoramiento agrícola'}</button><button class="btn p" id="aImp">Importar los Excels</button><button class="btn" id="aV10">Traer datos de la versión 1.0</button></div>`}</div>
+      <div class="row"><button class="btn" id="aOd">${od === 'listo' ? 'Cambiar de carpeta' : od === 'pedir-permiso' ? 'Conectar' : 'Elegir carpeta Asesoramiento agrícola'}</button><button class="btn p" id="aImp">Importar fincas nuevas de Excel</button></div>`}</div>
     <div class="card"><h3>Campañas</h3>
       <p class="small">Campañas con datos: ${cs.map(esc).join(', ') || '–'}. Al crear una nueva se copian de la anterior el riego, la producción y los ajustes; el N del plan y los estiércoles empiezan vacíos.</p>
       <label class="fld" style="margin:10px 0"><span>Campaña al abrir la app</span><select id="aCampIni" style="max-width:260px"><option value="">La más reciente${cs.length ? ' (' + esc(cs.slice(-1)[0]) + ')' : ''}</option>${cs.map((k) => `<option value="${esc(k)}" ${c.campanaInicio === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></label>
@@ -2180,7 +2169,7 @@ function renderAjustes(v) {
   $('#aEq').onchange = (e) => { local.equipo = e.target.value.trim(); ALM.kvSet('equipo', local.equipo); renderEstado(); };
   $('#aRec').onclick = async () => { if (dirty && !confirm('Tienes cambios sin subir. ¿Recargar igualmente y perderlos?')) return; try { await recargar(); toast('Datos recargados de Drive'); } catch (e) { toast(e.message || String(e), true); } };
   $('#aNube').onclick = () => { conn = 'sin-nube'; renderAll(); };
-  if ($('#aOd')) { $('#aOd').onclick = async () => { if (od === 'listo') { od = 'sin-carpeta'; } await conectarOneDrive(); renderAll(); }; $('#aImp').onclick = abrirImportar; $('#aV10').onclick = traerV10; }
+  if ($('#aOd')) { $('#aOd').onclick = async () => { if (od === 'listo') { od = 'sin-carpeta'; } await conectarOneDrive(); renderAll(); }; $('#aImp').onclick = abrirImportar; }
   $('#aCamp').onclick = () => {
     const act = db.planes.filter((p) => activoEnCamp(p, sig)), nB = db.planes.length - act.length;
     if (!confirm(`¿Crear la campaña ${sig} en los ${act.length} planes?${nB ? `\n\n${plural(nB, 'plan de baja no la tendrá', 'planes de baja no la tendrán')}.` : ''}`)) return;
@@ -2308,23 +2297,21 @@ function enlazarPlan(p, forzar) {
 async function abrirImportar() {
   if (od === 'no-disponible') { toast('Los Excels se importan desde el ordenador', true); return; }
   if (!(await asegurarOneDrive())) return;
-  const m = modal('Importar Excels de planes', '<p>Buscando Excels en <b>Clientes</b>… <span id="iCnt">0</span></p>', { ancho: true });
+  const m = modal('Importar fincas nuevas de Excel', '<p>Buscando Excels en <b>Clientes</b>… <span id="iCnt">0</span></p>', { ancho: true });
   let lista;
   try { lista = await ALM.listarExcels((n) => { const c = $('#iCnt'); if (c) c.textContent = n; }); }
   catch (e) { $('.cuerpo', m).innerHTML = `<p class="aviso alto">No se pudo leer la carpeta Clientes: ${esc(e.message || e)}</p>`; return; }
-  const ids = new Set(db.planes.map((p) => p.origen && p.origen.ruta));
+  const enApp = IMP.fincasEnApp(db), ya = (x) => enApp.has(IMP.carpetaDeRuta(x.ruta));
   const porCli = {};
   for (const x of lista) (porCli[x.ruta.split('/')[0]] = porCli[x.ruta.split('/')[0]] || []).push(x);
-  $('.cuerpo', m).innerHTML = `<p>${plural(lista.length, 'Excel encontrado', 'Excels encontrados')}. Solo se leen: no se cambia nada en ellos.</p>
-    <div class="row" style="margin-bottom:8px"><button class="btn peq" id="iTodos">Marcar todos</button><button class="btn peq" id="iNinguno">Ninguno</button><span class="spacer"></span>
-    <label class="chk small"><input type="checkbox" id="iSust"> Volver a importar los ya importados (sustituye riego, analíticas y N del plan de esa campaña)</label></div>
-    <div class="lista-imp">${Object.entries(porCli).map(([c, xs]) => `<div class="grupo-cli">${esc(c)}</div>${xs.map((x) => `<label><input type="checkbox" data-ruta="${esc(x.ruta)}" ${ids.has(x.ruta) ? '' : 'checked'}> ${esc(x.ruta.split('/').slice(1).join(' › '))} ${ids.has(x.ruta) ? '<span class="chip v">ya importado</span>' : ''}</label>`).join('')}`).join('')}</div>
+  $('.cuerpo', m).innerHTML = `<p>${plural(lista.length, 'Excel encontrado', 'Excels encontrados')}. Solo se pueden importar fincas que aún no están en la app: <b>lo que ya tienes creado no se cambia ni se borra</b>. Marca las que quieras añadir.</p>
+    <div class="row" style="margin-bottom:8px"><button class="btn peq" id="iTodos">Marcar todas las nuevas</button><button class="btn peq" id="iNinguno">Ninguno</button></div>
+    <div class="lista-imp">${Object.entries(porCli).map(([c, xs]) => `<div class="grupo-cli">${esc(c)}</div>${xs.map((x) => `<label><input type="checkbox" data-ruta="${esc(x.ruta)}" ${ya(x) ? 'disabled' : ''}> ${esc(x.ruta.split('/').slice(1).join(' › '))} ${ya(x) ? '<span class="chip v">finca ya en la app</span>' : '<span class="chip azul">nueva</span>'}</label>`).join('')}`).join('')}</div>
     <div id="iProg" style="margin-top:12px" hidden><div class="prog"><i></i></div><p class="small muted" id="iTxt"></p></div>`;
   const pie = document.createElement('footer'); pie.innerHTML = '<button class="btn" data-cerrar>Cerrar</button><button class="btn p" id="iOk">Importar</button>'; m.appendChild(pie);
   $$('[data-cerrar]', m).forEach((b) => { b.onclick = cerrarModal; });
-  $('#iTodos', m).onclick = () => $$('[data-ruta]', m).forEach((c) => { c.checked = true; });
+  $('#iTodos', m).onclick = () => $$('[data-ruta]:not(:disabled)', m).forEach((c) => { c.checked = true; });
   $('#iNinguno', m).onclick = () => $$('[data-ruta]', m).forEach((c) => { c.checked = false; });
-  $('#iSust', m).onchange = (e) => { if (e.target.checked) $$('[data-ruta]', m).forEach((c) => { c.checked = true; }); };
   $('#iOk', m).onclick = async () => {
     const elegidos = $$('[data-ruta]:checked', m).map((c) => lista.find((x) => x.ruta === c.dataset.ruta));
     if (!elegidos.length) { toast('No hay ninguno marcado', true); return; }
@@ -2347,11 +2334,11 @@ async function abrirImportar() {
       if (i % 4 === 3) await new Promise((r) => setTimeout(r, 0));
     }
     let res;
-    commit((d) => { res = IMP.juntar(d, leidos, { sustituir: $('#iSust', m).checked, uid }); if (IX) for (const p of d.planes) if (!p.mxFin) enlazarPlan(p, false); if (logoCache && !d.config.logo) d.config.logo = logoCache; IMP.asegurarRepartos(d); asegurarFert(d); });
+    commit((d) => { res = IMP.juntar(d, leidos, { uid }); if (IX) for (const p of d.planes) if (!p.mxFin) enlazarPlan(p, false); if (logoCache && !d.config.logo) d.config.logo = logoCache; IMP.asegurarRepartos(d); asegurarFert(d); });
     const camps = campanas(); if (!camps.includes(ui.camp)) ui.camp = campanaInicio();
     const plantillas = db.analiticas.filter((a) => a.plantilla);
     $('.cuerpo', m).innerHTML = `<h3>Importación terminada</h3><ul>
-      <li>${plural(res.nuevos, 'plan nuevo', 'planes nuevos')}${res.sustituidos ? `, ${res.sustituidos} sustituidos` : ''}${res.saltados ? `, ${res.saltados} ya estaban (no se tocan)` : ''}.</li>
+      <li>${plural(res.nuevos, 'plan nuevo', 'planes nuevos')}${res.saltados ? `, ${res.saltados} ya estaban (no se tocan)` : ''}.</li>
       <li>${plural(res.analNuevas, 'analítica distinta', 'analíticas distintas')} (las copias iguales se guardan una sola vez).</li>
       ${plantillas.length ? `<li><b>${plural(plantillas.length, 'analítica marcada', 'analíticas marcadas')} como «de plantilla»</b>: la misma copiada en muchos planes. Revisa la sección Avisos.</li>` : ''}
       ${errores.length ? `<li class="rojo">${plural(errores.length, 'Excel no se pudo leer', 'Excels no se pudieron leer')}:<br><span class="small">${errores.map(esc).join('<br>')}</span></li>` : ''}</ul>`;
