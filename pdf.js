@@ -420,8 +420,8 @@
       t('Tu agua también abona', M + 11, by + 6.2, { f: 'b', s: 9, c: C.aguaT });
       const txt = `Con los ${num(d.aguaAporta.dosis, 0)} m³/ha de riego de la campaña y la analítica de tu agua, estos nutrientes ya llegan a la planta y están descontados de tu abonado: no pagas por lo que el agua ya pone.`;
       t(lineas(txt, tw, 'n', 8.2), M + 11, by + 10.6, { s: 8.2, c: [47, 74, 82] });
-      const sel = [[0, 'Nitrógeno (N)'], [2, 'Potasio (K₂O)'], [3, 'Calcio (CaO)'], [4, 'Magnesio (MgO)']];
-      const tx0 = M + AN * 0.55, tW = (D - 4 - tx0 - 3 * 2) / 4;
+      const sel = [[0, 'Nitrógeno (N)'], [1, 'Fósforo (P₂O₅)'], [2, 'Potasio (K₂O)'], [3, 'Calcio (CaO)'], [4, 'Magnesio (MgO)']].filter(([j]) => j !== 1 || d.aguaAporta.uf[1] > 0.05);
+      const tx0 = M + AN * 0.55, tW = (D - 4 - tx0 - (sel.length - 1) * 2) / sel.length;
       sel.forEach(([j, n], k) => {
         const xx = tx0 + k * (tW + 2), val = d.aguaAporta.uf[j];
         caja(xx, by + 3.5, tW, h - 7, [255, 255, 255], 2.4);
@@ -522,9 +522,11 @@
     const { doc, K, PW, PH } = o, n = doc.getNumberOfPages();
     for (let i = 1; i <= n; i++) { doc.setPage(i); K.t(texto, M, PH - 7, { s: 6.8, c: C.gris2 }); K.t(`Página ${i} de ${n}`, PW - M, PH - 7, { s: 6.8, c: C.gris2, al: 'right' }); }
   }
-  function firmas(o, y, autor) {
+  const CONFORME = 'El titular confirma que lo anotado corresponde a lo aplicado.';
+  function firmas(o, y, autor, frase = '') {
     const { doc, K, PH } = o;
-    if (y + 26 > PH - 16) { doc.addPage(); y = 20; }
+    if (y + 26 + (frase ? 6 : 0) > PH - 16) { doc.addPage(); y = 20; }
+    if (frase) { K.t(frase, M, y + 3, { f: 's', s: 8.6, c: C.verde }); y += 6; }
     const w = (o.AW - 20) / 2;
     [[`El asesor${autor ? ': ' + autor : ''}`, M], ['El titular de la explotación', M + w + 20]].forEach(([t, x]) => { doc.setDrawColor(...C.borde); doc.setLineWidth(0.3); doc.line(x, y + 18, x + w, y + 18); K.t(t, x, y + 22.5, { s: 7.6, c: C.gris }); });
     return y + 26;
@@ -540,21 +542,34 @@
       y = recintosReg(o, p.recintos, datosReg(o, p.cab, y, 5));
       const body = [], sub = [];
       for (const m of p.meses) {
-        for (const l of m.lineas) body.push([l.fecha, l.producto, l.tipo, l.riqueza, l.dosis, l.total, n1(l.uf[0]), n1(l.uf[1]), n1(l.uf[2]), 'Fertirrigación']);
+        for (const l of m.lineas) body.push([l.fecha, l.producto, l.tipo, l.riqueza, l.dosis, l.total, n1(l.uf[0]), n1(l.uf[1]), n1(l.uf[2]), 'Fertirrigación', l.trat]);
         sub.push(body.length);
-        body.push([`Total ${m.etiqueta}`, m.obj ? `Recomendado (plan): N ${n1(m.obj[0])} · P₂O₅ ${n1(m.obj[1])} · K₂O ${n1(m.obj[2])}` : '', '', '', '', `Acumulado: ${n1(m.acum[0])} · ${n1(m.acum[1])} · ${n1(m.acum[2])}`, n1(m.uf[0]), n1(m.uf[1]), n1(m.uf[2]), '']);
+        body.push([`Total ${m.etiqueta}`, m.obj ? `Recomendado (plan): N ${n1(m.obj[0])} · P₂O₅ ${n1(m.obj[1])} · K₂O ${n1(m.obj[2])}` : '', '', '', '', `Acumulado: ${n1(m.acum[0])} · ${n1(m.acum[1])} · ${n1(m.acum[2])}`, n1(m.uf[0]), n1(m.uf[1]), n1(m.uf[2]), '', '']);
       }
-      if (!body.length) body.push(['', 'Sin aportes de fertilizantes en el intervalo', '', '', '', '', '', '', '', '']);
+      if (!body.length) body.push(['', 'Sin aportes de fertilizantes en el intervalo', '', '', '', '', '', '', '', '', '']);
       y = tablaReg(o, {
         y, body, sub, fs: 7.8,
-        head: ['FECHA', 'PRODUCTO', 'TIPO', 'RIQUEZA N-P₂O₅-K₂O (%)', 'DOSIS', 'CANTIDAD FINCA', 'N kg/ha', 'P₂O₅ kg/ha', 'K₂O kg/ha', 'MÉTODO'],
-        cols: { 0: { cellWidth: 26 }, 1: { cellWidth: 58 }, 2: { cellWidth: 30 }, 3: { cellWidth: 30, halign: 'center' }, 4: { cellWidth: 24, halign: 'right' }, 5: { cellWidth: 28, halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { cellWidth: 24 } },
-        pie: ['Total del intervalo', '', '', '', '', '', n1(p.tot[0]), n1(p.tot[1]), n1(p.tot[2]), '']
+        head: ['FECHA', 'PRODUCTO', 'TIPO', 'RIQUEZA N-P₂O₅-K₂O (%)', 'DOSIS', 'CANTIDAD FINCA', 'N kg/ha', 'P₂O₅ kg/ha', 'K₂O kg/ha', 'MÉTODO', 'TRATAMIENTO'],
+        cols: { 0: { cellWidth: 26 }, 1: { cellWidth: 52 }, 2: { cellWidth: 26 }, 3: { cellWidth: 27, halign: 'center' }, 4: { cellWidth: 22, halign: 'right' }, 5: { cellWidth: 27, halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { cellWidth: 23 }, 10: { cellWidth: 25 } },
+        pie: ['Total del intervalo', '', '', '', '', '', n1(p.tot[0]), n1(p.tot[1]), n1(p.tot[2]), '', '']
       });
       y += 5;
+      const der = (ix) => Object.fromEntries(ix.map((c) => [c, { halign: 'right' }]));
+      const titSec = (t, filas) => { if (y + 14 + Math.min(filas, 4) * 7 > o.PH - 16) { doc.addPage(); y = 20; } K.titulo(t, M, y + 3); y += 5; };
+      if (p.estiercoles && p.estiercoles.length) {
+        titSec('Estiércoles y enmiendas orgánicas', p.estiercoles.length);
+        y = tablaReg(o, { y, fs: 7.8, head: ['FECHA', 'MATERIAL', 'SUMINISTRADOR', 'TRATAMIENTO', 'DOSIS kg/ha', 'CANTIDAD kg', 'N TOTAL kg/ha', 'P₂O₅ kg/ha', 'K₂O kg/ha'],
+          body: p.estiercoles.map((e) => [e.fecha, e.nombre, e.origen || '–', 'Enmienda orgánica', n0_(e.dosis), n0_(e.total), n1(e.n), n1(e.p2o5), n1(e.k2o)]), cols: der([4, 5, 6, 7, 8]) }) + 5;
+      }
+      if (p.valores && p.valores.length) {
+        titSec('Valor agronómico de los productos (%)', p.valores.length);
+        const pc = (v) => (v == null ? '–' : num(v, v % 1 ? (Math.abs(v * 10 % 1) > 0.01 ? 2 : 1) : 0));
+        y = tablaReg(o, { y, fs: 7.8, head: ['PRODUCTO', 'N TOTAL', 'N NÍTRICO', 'N AMONIACAL', 'N UREICO', 'N ORGÁNICO', 'P₂O₅ TOTAL', 'P₂O₅ SOLUBLE', 'K₂O TOTAL'],
+          body: p.valores.map((x) => [x.nombre, ...['n', 'no3', 'nh4', 'nur', 'norg', 'p2o5', 'p2o5s', 'k2o'].map((k) => pc(x.v && x.v[k]))]), cols: { 0: { cellWidth: 65 }, ...der([1, 2, 3, 4, 5, 6, 7, 8]) } }) + 5;
+      }
       const nota = `Unidades fertilizantes en kg/ha. ${p.planton ? `Plantón sin producción (campaña ${p.campanas}): N mineral permitido menor de ${n0_(p.permitido)} kg N/ha y año.` : `Aporte de N mineral permitido por el balance de la campaña ${p.campanas}: ${n1(p.permitido)} kg N/ha.`} Registro elaborado a partir del plan de fertirrigación; las fechas corresponden a los días de riego programados para cada producto.`;
       K.t(K.lineas(nota, o.AW, 'n', 7.4), M, y + 2, { s: 7.4, c: C.gris });
-      firmas(o, y + 8, d.autor);
+      firmas(o, y + 4 + K.lineas(nota, o.AW, 'n', 7.4).length * 3.7, d.autor, CONFORME);
     });
     pieReg(o, `${d.titulo} · ${d.intervalo}`);
     return doc.output('blob');
@@ -562,20 +577,20 @@
 
   /* d = { titulo, intervalo, logo, autor, planes: [{ cab, filas:[{mes, dias, n, h, m3ha, m3finca, acum, nec}], tot:{n, m3ha, m3finca, nec}, sistema, agua }] } */
   function registroRiego(d) {
-    const o = docReg(false), { doc, K } = o;
+    const o = docReg(true), { doc, K } = o;
     d.planes.forEach((p, k) => {
       if (k) doc.addPage();
       let y = cabReg(o, 'Registro de riego', d.intervalo, d.logo);
-      y = recintosReg(o, p.recintos, datosReg(o, p.cab, y, 3));
-      const body = p.filas.map((f) => [f.mes, f.dias, String(f.n || 0), f.h, n0_(f.m3ha), n0_(f.m3finca), n0_(f.acum), n0_(f.nec), f.nec ? `${n0_(f.m3ha / f.nec * 100)} %` : '–']);
+      y = recintosReg(o, p.recintos, datosReg(o, p.cab, y, 5));
+      const body = p.filas.map((f) => [f.mes, f.dias, String(f.n || 0), f.h, n1(f.porRiego), n0_(f.m3ha), n0_(f.m3finca), n0_(f.acum), num(f.nAgua, 2), num(f.pAgua, 2), n0_(f.nec), f.nec ? `${n0_(f.m3ha / f.nec * 100)} %` : '–']);
       y = tablaReg(o, {
         y, body, fs: 8,
-        head: ['MES', 'DÍAS DE RIEGO', 'Nº RIEGOS', 'HORAS/RIEGO', 'm³/ha', 'm³ FINCA', 'ACUM. m³/ha', 'NECESIDAD m³/ha', '% NEC.'],
-        cols: { 0: { cellWidth: 26 }, 1: { cellWidth: 46 }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' } },
-        pie: ['Total', '', String(p.tot.n), '', n0_(p.tot.m3ha), n0_(p.tot.m3finca), '', n0_(p.tot.nec), p.tot.nec ? `${n0_(p.tot.m3ha / p.tot.nec * 100)} %` : '']
+        head: ['MES', 'DÍAS DE RIEGO', 'Nº RIEGOS', 'HORAS/RIEGO', 'm³/ha POR RIEGO', 'm³/ha MES', 'm³ FINCA', 'ACUM. m³/ha', 'N DEL AGUA kg/ha', 'P₂O₅ DEL AGUA kg/ha', 'NECESIDAD m³/ha', '% NEC.'],
+        cols: { 0: { cellWidth: 28 }, 1: { cellWidth: 66 }, ...Object.fromEntries([2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((c) => [c, { halign: 'right' }])) },
+        pie: ['Total', '', String(p.tot.n), '', '', n0_(p.tot.m3ha), n0_(p.tot.m3finca), '', num(p.tot.n_, 2), num(p.tot.p_, 2), n0_(p.tot.nec), p.tot.nec ? `${n0_(p.tot.m3ha / p.tot.nec * 100)} %` : '']
       });
-      K.t(K.lineas(`Sistema de riego: ${p.sistema}. ${p.agua}. Necesidad calculada con la ETo de la zona y el Kc del cultivo, sin lluvia efectiva.`, o.AW, 'n', 7.4), M, y + 6, { s: 7.4, c: C.gris });
-      firmas(o, y + 12, d.autor);
+      K.t(K.lineas(`Sistema de riego: ${p.sistema}. ${p.agua}. Necesidad calculada con la ETo de la zona y el Kc del cultivo, sin lluvia efectiva. N y P₂O₅ del agua: contenido de la analítica × volumen aplicado × 0,9.`, o.AW, 'n', 7.4), M, y + 6, { s: 7.4, c: C.gris });
+      firmas(o, y + 14, d.autor, CONFORME);
     });
     pieReg(o, `${d.titulo} · ${d.intervalo}`);
     return doc.output('blob');
@@ -725,9 +740,9 @@
     for (const n of notas) { const ls = K.lineas(n, o.AW, 'n', 7.2); K.t(ls, M, y + 2.5, { s: 7.2, c: C.gris }); y += ls.length * 3.6 + 1; }
     y += 2;
     y = para('Disponibilidad de agua de riego y nutrientes del agua', 'Volumen previsto en la campaña y nutrientes que aporta el agua de riego (kg/ha), descontados del abonado.', y);
-    y = tablaReg(o, { y, head: ['HOJA', 'AGUA DE RIEGO', 'RIEGOS', 'm³/ha', 'N', 'K₂O', 'CaO', 'MgO'],
-      body: d.hojas.map((h) => [h.corto, h.agua.nombre, n0_(h.agua.riegos), n0_(h.agua.m3), n1(h.agua.aporte[0]), n1(h.agua.aporte[2]), n1(h.agua.aporte[3]), n1(h.agua.aporte[4])]),
-      cols: cols([2, 3, 4, 5, 6, 7], { 0: { cellWidth: 14 }, 1: { cellWidth: 60 } }), fs: 7.8 }) + 4;
+    y = tablaReg(o, { y, head: ['HOJA', 'AGUA DE RIEGO', 'RIEGOS', 'm³/ha', 'N', 'P₂O₅', 'K₂O', 'CaO', 'MgO'],
+      body: d.hojas.map((h) => [h.corto, h.agua.nombre, n0_(h.agua.riegos), n0_(h.agua.m3), n1(h.agua.aporte[0]), n1(h.agua.aporte[1]), n1(h.agua.aporte[2]), n1(h.agua.aporte[3]), n1(h.agua.aporte[4])]),
+      cols: cols([2, 3, 4, 5, 6, 7, 8], { 0: { cellWidth: 14 }, 1: { cellWidth: 54 } }), fs: 7.8 }) + 4;
 
     y = sec('4 · Cálculo de necesidades y planificación de aportes', y);
     y = para('Método', d.metodo, y);

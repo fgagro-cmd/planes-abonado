@@ -317,7 +317,8 @@
     const d = n0(dosis);
     return [
       n0(v.no3) * d * 0.226 / 1000 * 0.9,
-      0,
+      // P (mg/L) × 2,2914 = P2O5. Hasta la 1.17 era siempre 0. El de una analítica de plantilla no cuenta: no es de la finca.
+      agua && agua.plantilla ? 0 : n0(v.p) * d * 2.2914 / 1000 * 0.9,
       n0(v.k) * d * 1.205 / 1000 * 0.9,
       n0(v.ca) * d * 1.39 / 1000 * 0.6 * 0.5,
       n0(v.mg) * d * 1.65 / 1000 * 0.6 * 0.5

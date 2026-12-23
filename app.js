@@ -2,7 +2,7 @@
 /* Planes de abonado · FG Agro — app de escritorio (Edge o Chrome en Windows).
    Fase 1: planes (fincas), analíticas compartidas, riego y balance de N con PDF estimado y cerrado.
    Los datos viven en OneDrive (carpeta «_App planes de abonado»), no en el código. */
-const APP_VERSION = '1.16.0';
+const APP_VERSION = '1.17.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -250,10 +250,19 @@ async function abrir() {
   if (!logoCache && od === 'listo') logoCache = await ALM.logo();
   if (logoCache && db && conn === 'listo' && !db.config.logo) commit((d) => { d.config.logo = logoCache; }, { render: false });
   prepararVista(); renderAll();
-  avisoOrden2026();
+  avisoOrden2026(); avisoFosforo();
   procesarPendientes();
   escribirEstadoEnvio();
   traerTextosPendientes();
+}
+/* 1.17.0: una vez por equipo, planes en los que ahora se descuenta el fósforo del agua */
+function avisoFosforo() {
+  try {
+    if (!db || conn !== 'listo' || localStorage.getItem('pa-fosforo')) return;
+    const n = db.planes.filter((p) => { const a = anal(p.analAgua); return a && !a.plantilla && a.v && CALC.num(a.v.p) > 0 && !planDeBaja(p); }).length;
+    if (n) toast(`Ahora se descuenta el fósforo del agua de riego: cambia el objetivo de P2O5 en ${plural(n, 'plan', 'planes')}.`, false, 10000);
+    localStorage.setItem('pa-fosforo', '1');
+  } catch (e) { /* sin localStorage: no pasa nada */ }
 }
 /* 1.10.0: una vez por equipo, aviso de la Orden de nitratos de 30/11/2026 y de los planes de zona vulnerable con avisos altos */
 function avisoOrden2026() {
@@ -732,7 +741,7 @@ function resumenAgua(a) {
     <div class="row small" style="margin:6px 0">${a.nombre ? `<b>${esc(a.nombre)}</b>` : ''}<span class="chip ${n > 1 ? 'azul' : ''}">Usada en ${plural(n, 'plan', 'planes')}</span></div>
     <table class="t"><tr><th>Fecha ${fechaEs(a.fecha)}${a.ref ? ' · ' + esc(a.ref) : ''}</th><th class="n">mg/L</th><th class="n">meq/L</th><th>&nbsp;</th><th class="n"></th></tr>
     <tr><td>CE (dS/m)</td><td class="n">${fmt(v.ce, 2)}</td><td></td><td>pH</td><td class="n">${fmt(v.ph, 1)}</td></tr>
-    ${[['Nitratos NO3', 'no3', 1], ['Potasio K', 'k', 1], ['Calcio Ca', 'ca', 0], ['Magnesio Mg', 'mg', 0], ['Sodio Na', 'na', 0], ['Sulfatos SO4', 'so4', 0], ['Cloruros Cl', 'cl', 0]].map(([t, k, d]) => `<tr><td>${t}</td><td class="n">${fmt(v[k], d)}</td><td class="n muted">${fmt(r.meq[k], 2)}</td><td></td><td></td></tr>`).join('')}
+    ${[['Nitratos NO3', 'no3', 1], ['Fósforo P', 'p', 2], ['Potasio K', 'k', 1], ['Calcio Ca', 'ca', 0], ['Magnesio Mg', 'mg', 0], ['Sodio Na', 'na', 0], ['Sulfatos SO4', 'so4', 0], ['Cloruros Cl', 'cl', 0]].map(([t, k, d]) => `<tr><td>${t}</td><td class="n">${fmt(v[k], d)}</td><td class="n muted">${fmt(r.meq[k], 2)}</td><td></td><td></td></tr>`).join('')}
     <tr><td>Bicarbonatos HCO3</td><td></td><td class="n">${fmt(v.hco3, 2)}</td><td>Boro (mg/L)</td><td class="n">${fmt(v.b, 2)}</td></tr>
     ${v.co3 != null ? `<tr><td>Carbonatos CO3</td><td></td><td class="n">${fmt(v.co3, 2)}</td><td></td><td></td></tr>` : ''}</table>
     <div class="row small" style="margin-top:6px"><span class="chip">SAR ${fmt(r.sar, 2)}</span><span class="chip">Dureza ${fmt(r.dureza, 1)} ºf</span>${r.balance != null ? `<span class="chip ${Math.abs(r.balance) > 10 ? 'amb' : ''}">Cationes ${fmt(r.cat, 1)} / aniones ${fmt(r.an, 1)} meq/L</span>` : ''}</div>`;
@@ -809,7 +818,7 @@ function editarAnalitica(a, paraPlan = null) {
       <h3 style="margin-top:14px">Microelementos asimilables (mg/kg)</h3><div class="grid4">${f('Hierro (Fe)', 'fe', v.fe)}${f('Manganeso (Mn)', 'mn', v.mn)}${f('Cobre (Cu)', 'cu', v.cu)}${f('Zinc (Zn)', 'zn', v.zn)}</div>
       <h3 style="margin-top:14px">Aniones solubles, extracto 1:5 (meq/100 g)</h3><div class="grid4">${f('Cloruros (Cl)', 'cl', v.cl)}${f('Sulfatos (SO4)', 'so4', v.so4)}</div>`;
   } else if (a.tipo === 'agua') {
-    campos = `<div class="grid4">${f('CE (dS/m)', 'ce', v.ce)}${f('pH', 'ph', v.ph)}${f('Nitratos NO3 (mg/L)', 'no3', v.no3)}${f('Fósforo P (mg/L)', 'p', v.p)}
+    campos = `<div class="grid4">${f('CE (dS/m)', 'ce', v.ce)}${f('pH', 'ph', v.ph)}${f('Nitratos NO3 (mg/L)', 'no3', v.no3)}${f('Fósforo P (mg/L)', 'p', v.p, 'placeholder="si viene en PO4: ÷ 3,07"')}
       ${f('Potasio K (mg/L)', 'k', v.k)}${f('Calcio Ca (mg/L)', 'ca', v.ca)}${f('Magnesio Mg (mg/L)', 'mg', v.mg)}${f('Sodio Na (mg/L)', 'na', v.na)}
       ${f('Sulfatos SO4 (mg/L)', 'so4', v.so4)}${f('Cloruros Cl (mg/L)', 'cl', v.cl)}${f('Bicarbonatos HCO3 (meq/L)', 'hco3', v.hco3)}${f('Carbonatos CO3 (meq/L)', 'co3', v.co3)}
       ${f('Boro B (mg/L)', 'b', v.b)}</div>`;
@@ -1890,7 +1899,7 @@ function renderProductos(v) {
   const fam = { micro: 'Quelatos y micro', organico: 'Orgánicos', bio: 'Bioestimulantes y otros' };
   v.innerHTML = `<div class="card"><div class="row"><h2>Productos</h2><span class="spacer"></span>
       <input id="prQ" type="search" placeholder="Buscar…" value="${esc(ui.qProd || '')}" style="background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:6px 10px">
-      ${od !== 'no-disponible' ? '<button class="btn peq" id="prImp">Importar de mi Excel de productos</button>' : ''}<button class="btn peq p" id="prNuevo">+ Nuevo</button></div>
+      ${od !== 'no-disponible' ? '<button class="btn peq" id="prImp">Importar de mi Excel de productos</button>' : ''}<button class="btn peq" id="prVal">Formas de N y P${(() => { const n = productosSinValor().length; return n ? ` <span class="chip amb">${n}</span>` : ''; })()}</button><button class="btn peq p" id="prNuevo">+ Nuevo</button></div>
     <p class="small muted">Riquezas en %. Tanque habitual: 1, 2 o especial (E). Los especiales que van en el mismo momento del mes comparten E; los orgánicos van en un E aparte.</p>
     ${db.productos.length ? `<div class="scroll-x"><table class="t"><tr><th>Producto</th><th class="n">N</th><th class="n">P2O5</th><th class="n">K2O</th><th class="n">CaO</th><th class="n">MgO</th><th class="n">S</th><th class="n">Fe</th><th class="n">Zn</th><th class="n">Mn</th><th class="n">Dens.</th><th>Tanque</th><th class="n">Usos</th><th>Maestro</th></tr>
     ${lista.map((x) => `<tr class="click" data-pr="${x.id}"><td><b>${esc(x.nombre)}</b>${x.activo === false ? ' <span class="chip">inactivo</span>' : ''}</td>${['n', 'p2o5', 'k2o', 'cao', 'mgo', 's', 'fe', 'zn', 'mn'].map((r) => `<td class="n">${x.riq[r] ? fmt(x.riq[r], x.riq[r] % 1 ? 1 : 0) : '<span class="muted">·</span>'}</td>`).join('')}<td class="n">${fmt(x.densidad, 2)}</td><td>${x.tanque === 'E' ? `<span class="chip azul">E · ${esc(fam[x.familia] || '')}</span>` : `<span class="chip">Tanque ${x.tanque}</span>`}</td><td class="n">${usosProducto(x)}</td><td class="small">${x.mxId ? esc(x.mxId) : '<span class="muted">–</span>'}</td></tr>`).join('')}</table></div>`
@@ -1898,6 +1907,7 @@ function renderProductos(v) {
   const qi = $('#prQ', v); qi.oninput = () => { ui.qProd = qi.value; const pos = qi.selectionStart; renderProductos(v); const n = $('#prQ'); n.focus(); n.setSelectionRange(pos, pos); };
   if ($('#prImp', v)) $('#prImp', v).onclick = importarProductos;
   $('#prNuevo', v).onclick = () => editarProducto(null);
+  $('#prVal', v).onclick = () => completarValores(() => renderProductos(v));
   $$('[data-pr]', v).forEach((r) => { r.onclick = () => editarProducto(db.productos.find((x) => x.id === r.dataset.pr)); });
 }
 async function importarProductos() {
@@ -1937,6 +1947,8 @@ function editarProducto(pr) {
       ${mxOps}
       <label class="fld"><span>Activo</span><span class="chk"><input type="checkbox" data-pm="activo" ${x.activo !== false ? 'checked' : ''}> Sale en las listas</span></label></div>
     <h3 style="margin-top:14px">Riquezas (%)</h3><div class="grid4">${FERT.RIQ.map((r) => `<label class="fld"><span>${etiq[r]}</span><input data-pq="${r}" value="${fmtIn(x.riq[r] || '')}" placeholder="0"></label>`).join('')}</div>
+    <h3 style="margin-top:14px">Para el registro de fertilización</h3><div class="grid4">${[['nur', 'N ureico (%)'], ['norg', 'N orgánico (%)'], ['p2o5s', 'P2O5 soluble en agua (%)']].map(([k, t]) => `<label class="fld"><span>${t}</span><input data-pg="${k}" value="${fmtIn((x.agro || {})[k])}" placeholder="–"></label>`).join('')}
+      <label class="fld"><span>Tipo de tratamiento</span><select data-pm="trat">${FERT.TRATAMIENTOS.map((t) => `<option ${FERT.tratamiento(x) === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
     <label class="fld" style="margin-top:12px"><span>Notas (modo de uso)</span><input data-pm="notas" value="${esc(x.notas || '')}"></label>
     ${nuevo ? '' : `<p class="small muted" style="margin-top:10px">Se usa en ${plural(usosProducto(pr), 'línea', 'líneas')} de los planes.</p>`}`,
   { pie: `${!nuevo ? '<button class="btn rojo" id="pmDel">Borrar</button><span class="spacer"></span>' : ''}<button class="btn" data-cerrar>Cancelar</button><button class="btn p" id="pmOk">Guardar</button>` });
@@ -1945,6 +1957,7 @@ function editarProducto(pr) {
     $$('[data-pm]', m).forEach((i) => { x[i.dataset.pm] = i.type === 'checkbox' ? i.checked : i.value.trim(); });
     x.mxId = x.mxId || null; x.densidad = CALC.num($('[data-pr="densidad"]', m).value) || 1;
     $$('[data-pq]', m).forEach((i) => { x.riq[i.dataset.pq] = CALC.num(i.value) || 0; });
+    x.agro = {}; $$('[data-pg]', m).forEach((i) => { x.agro[i.dataset.pg] = CALC.num(i.value); });
     if (!x.nombre) { toast('Pon el nombre', true); return; }
     commit((d) => { const k = d.productos.findIndex((y) => y.id === x.id); if (k >= 0) d.productos[k] = x; else d.productos.push(x); asegurarFert(d); });
     cerrarModal(); toast('Producto guardado');
@@ -1956,6 +1969,36 @@ function editarProducto(pr) {
     if (!n && !confirm('¿Borrar este producto?')) return;
     commit((d) => { d.productos = d.productos.filter((y) => y.id !== pr.id); for (const p of d.planes) for (const c of Object.values(p.campanas || {})) for (const mm of Object.values(c.fert || {})) for (const l of (mm && mm.lineas) || []) if (l.prodId === pr.id) l.prodId = null; });
     cerrarModal();
+  };
+}
+
+/* Productos usados en algún plan con las formas de N o el P2O5 soluble sin completar */
+function productosUsados() {
+  const ix = ixProd(), s = new Set();
+  for (const p of db.planes) for (const c of Object.values(p.campanas || {})) for (const mm of Object.values(c.fert || {})) for (const l of (mm && mm.lineas) || []) { const pr = FERT.prodDe(ix, l); if (pr) s.add(pr); }
+  return s;
+}
+const productosSinValor = () => [...productosUsados()].filter((x) => FERT.valorAgro(x).falta);
+/* Tabla para completar de una vez las formas de N, el P2O5 soluble y el tratamiento. Lo propuesto sale en ámbar y solo se guarda al pulsar Guardar. */
+function completarValores(alCerrar) {
+  const us = productosUsados();
+  const lista = [...us].filter((x) => x.riq.n > 0 || x.riq.p2o5 > 0 || x.trat).sort((a, b) => (FERT.valorAgro(b).falta - FERT.valorAgro(a).falta) || a.nombre.localeCompare(b.nombre, 'es'));
+  const CAMPOS = [['no3', 'Nítrico'], ['nh4', 'Amoniacal'], ['nur', 'Ureico'], ['norg', 'Orgánico'], ['p2o5s', 'P2O5 soluble']];
+  const actual = (x, k) => (k === 'no3' || k === 'nh4' ? x.riq[k] || null : (x.agro || {})[k] ?? null);
+  const m = modal('Formas de N y P de los productos', `<p class="small" style="margin-top:0">Míralo en la etiqueta o la ficha del producto (% en peso). En <span class="chip amb">ámbar</span>, lo que propone la app: compruébalo antes de guardar. La suma de las formas de N debe dar el N total.</p>
+    ${lista.length ? `<div class="scroll-x" style="max-height:56vh;overflow:auto"><table class="t small"><tr><th>Producto</th><th class="n">N total</th>${CAMPOS.slice(0, 4).map(([, t]) => `<th class="n">${t}</th>`).join('')}<th class="n">P2O5 total</th><th class="n">P2O5 soluble</th><th>Tratamiento</th><th></th></tr>
+    ${lista.map((x) => { const pp = FERT.propuestaAgro(x); const cel = (k) => { const va = actual(x, k), pr = pp[k] != null; return `<td class="w"><input class="cell" data-va="${x.id}" data-k="${k}" value="${fmtIn(pr ? pp[k] : va)}" style="width:64px${pr ? ';background:#fff4d6;color:#7a5200' : ''}"></td>`; };
+      return `<tr><td><b>${esc(x.nombre)}</b></td><td class="n">${fmt(x.riq.n, 2)}</td>${x.riq.n > 0 ? CAMPOS.slice(0, 4).map(([k]) => cel(k)).join('') : '<td></td><td></td><td></td><td></td>'}<td class="n">${fmt(x.riq.p2o5, 2)}</td>${x.riq.p2o5 > 0 ? cel('p2o5s') : '<td></td>'}<td><select class="cell izq" data-vt="${x.id}">${FERT.TRATAMIENTOS.map((t) => `<option ${FERT.tratamiento(x) === t ? 'selected' : ''}>${t}</option>`).join('')}</select></td><td data-vs="${x.id}" class="small"></td></tr>`; }).join('')}</table></div>` : '<p class="muted">Todavía no hay productos con N o P2O5 en los planes.</p>'}`,
+  { pie: '<span class="spacer"></span><button class="btn" data-cerrar>Cancelar</button><button class="btn p" id="vaOk">Guardar</button>', ancho: true });
+  const leer = (x) => { const y = structuredClone(x); y.agro = { ...(y.agro || {}) }; $$(`[data-va="${x.id}"]`, m).forEach((i) => { const n = CALC.num(i.value), k = i.dataset.k; if (k === 'no3' || k === 'nh4') y.riq[k] = n || 0; else y.agro[k] = n; }); y.trat = $(`[data-vt="${x.id}"]`, m).value; return y; };
+  const pintar = (x) => { const v = FERT.valorAgro(leer(x)); $(`[data-vs="${x.id}"]`, m).innerHTML = v.falta ? `<span class="chip amb">${[v.faltaN && 'N no cuadra', v.faltaP && 'falta P'].filter(Boolean).join(' · ')}</span>` : '<span class="chip v">✓</span>'; };
+  lista.forEach(pintar);
+  $$('[data-va]', m).forEach((i) => { i.oninput = () => pintar(lista.find((x) => x.id === i.dataset.va)); });
+  $$('[data-cerrar]', m).forEach((b) => { b.onclick = cerrarModal; });
+  $('#vaOk', m).onclick = () => {
+    const ys = lista.map(leer);
+    commit((d) => { for (const y of ys) { const k = d.productos.findIndex((z) => z.id === y.id); if (k >= 0) d.productos[k] = y; } ixCache = { ref: null, ix: null }; }, { render: false });
+    cerrarModal(); const n = productosSinValor().length; toast(n ? `Guardado. ${plural(n, 'producto sin completar', 'productos sin completar')}` : 'Guardado: todos completos'); if (alCerrar) alCerrar();
   };
 }
 

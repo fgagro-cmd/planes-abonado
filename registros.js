@@ -58,7 +58,7 @@ const cabPlan = (p, camps) => [['Titular', p.titular || p.cliente], ['Hoja de cu
 function datosRegFert(p, meses) {
   const ix = ixProd(), sup = +p.superficie || 0, out = [];
   let tot = [0, 0, 0];
-  const acumCamp = {};
+  const acumCamp = {}, usados = new Map();
   for (const x of meses) {
     const camp = p.campanas && p.campanas[x.camp]; if (!camp) continue;
     if (!acumCamp[x.camp]) { acumCamp[x.camp] = [0, 0, 0]; for (let k = 0; k < x.i; k++) { const u = FERT.mes(p, camp, k, ix).uf; for (let j = 0; j < 3; j++) acumCamp[x.camp][j] += +u[j] || 0; } }
@@ -66,8 +66,9 @@ function datosRegFert(p, meses) {
     const rep = db.repartos.find((r) => r.id === p.reparto) || null;
     const nc = CALC.necesidades(p, camp, analDePlan(p), cfg(), rep);
     const lineas = m.lineas.filter((l) => l.w > 0).map((l) => {
-      const pr = l.prod, riq = pr ? `${fmt(pr.riq.n, pr.riq.n % 1 ? 1 : 0)}-${fmt(pr.riq.p2o5, pr.riq.p2o5 % 1 ? 1 : 0)}-${fmt(pr.riq.k2o, pr.riq.k2o % 1 ? 1 : 0)}` : '–';
-      return { fecha: fechaLinea(cal, l.periodo, l.riegos, x.i), producto: pr ? pr.nombre : l.nombre, tipo: tipoProducto(pr), riqueza: riq, dosis: `${fmt(l.w, 1)} ${l.liquido ? 'L' : 'kg'}/ha`, total: `${fmt(l.w * sup, 1)} ${l.liquido ? 'L' : 'kg'}`, uf: [l.uf.n, l.uf.p2o5, l.uf.k2o] };
+      const pr = l.prod; usados.set(pr ? pr.id : l.nombre, pr || { nombre: l.nombre, riq: null });
+      const riq = pr ? `${fmt(pr.riq.n, pr.riq.n % 1 ? 1 : 0)}-${fmt(pr.riq.p2o5, pr.riq.p2o5 % 1 ? 1 : 0)}-${fmt(pr.riq.k2o, pr.riq.k2o % 1 ? 1 : 0)}` : '–';
+      return { fecha: fechaLinea(cal, l.periodo, l.riegos, x.i), producto: pr ? pr.nombre : l.nombre, tipo: tipoProducto(pr), trat: FERT.tratamiento(pr), riqueza: riq, dosis: `${fmt(l.w, 1)} ${l.liquido ? 'L' : 'kg'}/ha`, total: `${fmt(l.w * sup, 1)} ${l.liquido ? 'L' : 'kg'}`, uf: [l.uf.n, l.uf.p2o5, l.uf.k2o] };
     });
     const uf = [0, 1, 2].map((j) => +m.uf[j] || 0);
     for (let j = 0; j < 3; j++) { acumCamp[x.camp][j] += uf[j]; tot[j] += uf[j]; }
@@ -76,20 +77,36 @@ function datosRegFert(p, meses) {
   const ultima = [...meses].reverse().find((x) => p.campanas && p.campanas[x.camp]);
   const b = ultima ? CALC.balanceN(p, p.campanas[ultima.camp], analDePlan(p), 'estimado', cfg()) : null;
   const camps = [...new Set(meses.map((x) => x.camp))].join(', ');
-  return { cab: cabPlan(p, camps), recintos: CALC.recintosTxt(p), meses: out, tot, permitido: b ? b.aporte : null, planton: !!(b && b.planton), campanas: camps };
+  return { cab: cabPlan(p, camps), recintos: CALC.recintosTxt(p), meses: out, valores: [...usados.values()].sort((a, c) => a.nombre.localeCompare(c.nombre, 'es')).map((x) => ({ nombre: x.nombre, v: x.riq ? FERT.valorAgro(x) : null })), estiercoles: estiercolesFert(p, meses), tot, permitido: b ? b.aporte : null, planton: !!(b && b.planton), campanas: camps };
+}
+/* Estiércoles y enmiendas orgánicas con fecha de aplicación en el intervalo (los de años anteriores ya se anotaron en su día) */
+function estiercolesFert(p, meses) {
+  const claves = clavesMes(meses), out = [];
+  // Todas las campañas: el estiércol de octubre puede estar apuntado en la campaña siguiente. Solo el de año 1.
+  for (const camp of Object.values(p.campanas || {})) {
+    if (!(camp.estiercoles || []).length) continue;
+    const b = CALC.balanceN(p, camp, analDePlan(p), 'estimado', cfg());
+    camp.estiercoles.forEach((e, i) => {
+      const be = b.est[i]; if (!be || be.anio > 1 || !(+e.dosis > 0) || !e.fecha || !claves.has(String(e.fecha).slice(0, 7))) return;
+      out.push({ iso: e.fecha, fecha: fechaEs(e.fecha), nombre: be.tipo || be.nombre, origen: [e.ganadero, e.rega && 'REGA ' + e.rega, e.operador].filter(Boolean).join(' · '), dosis: +e.dosis, total: +e.dosis * (+p.superficie || 0), n: be.nTotal, p2o5: be.p2o5, k2o: be.k2o });
+    });
+  }
+  return out.sort((a, c) => a.iso.localeCompare(c.iso));
 }
 function datosRegRiego(p, meses) {
-  const filas = []; let acum = 0; const tot = { n: 0, m3ha: 0, m3finca: 0, nec: 0 };
+  const agR = anal(p.analAgua), agOk = agR && !agR.plantilla ? agR : null, conN = !!agOk && CALC.num(agOk.v && agOk.v.no3) != null, conP = !!agOk && CALC.num(agOk.v && agOk.v.p) != null;
+  const filas = []; let acum = 0; const tot = { n: 0, m3ha: 0, m3finca: 0, nec: 0, n_: conN ? 0 : null, p_: conP ? 0 : null };
   for (const x of meses) {
     const camp = p.campanas && p.campanas[x.camp]; if (!camp) continue;
     const f = CALC.riego(p, camp, cfg()).filas[x.i], cal = FERT.calendario(p, camp, x.camp, x.i);
     acum += f.vApl || 0; tot.n += f.n || 0; tot.m3ha += f.vApl || 0; tot.m3finca += f.vFinca || 0; tot.nec += f.vTeo || 0;
-    filas.push({ mes: etiquetaMes(x), dias: rangosDias(cal.dias), n: f.n || 0, h: f.h ? `${hhmm(f.h)} h` : '–', m3ha: f.vApl, m3finca: f.vFinca, acum, nec: f.vTeo });
+    const ap = CALC.aportesAgua(agOk, f.vApl || 0); if (conN) tot.n_ += ap[0]; if (conP) tot.p_ += ap[1];
+    filas.push({ mes: etiquetaMes(x), porRiego: f.n ? (f.vApl || 0) / f.n : null, nAgua: conN ? ap[0] : null, pAgua: conP ? ap[1] : null, dias: rangosDias(cal.dias), n: f.n || 0, h: f.h ? `${hhmm(f.h)} h` : '–', m3ha: f.vApl, m3finca: f.vFinca, acum, nec: f.vTeo });
   }
   const ag = anal(p.analAgua);
   return { cab: cabPlan(p, [...new Set(meses.map((x) => x.camp))].join(', ')).slice(0, 9), recintos: CALC.recintosTxt(p), filas, tot,
     sistema: `goteo, ${fmt(p.emisores, 0)} emisores por árbol de ${fmt(p.caudal, 1)} L/h, ${p.lineas || 1} línea${(p.lineas || 1) > 1 ? 's' : ''}`,
-    agua: ag && !ag.plantilla ? `Analítica de agua: ${ag.nombre || ''} ${fechaEs(ag.fecha)}${ag.ref ? ' (ref. ' + ag.ref + ')' : ''}` : 'Sin analítica de agua de esta finca' };
+    agua: ag && !ag.plantilla ? `Analítica de agua: ${ag.nombre || ''} ${fechaEs(ag.fecha)}${ag.ref ? ' (ref. ' + ag.ref + ')' : ''}. N nítrico: ${conN ? fmt(agOk.v.no3 * 0.226, 2) + ' mg/L' : 'sin dato'}; P₂O₅ soluble: ${conP ? fmt(agOk.v.p * 2.2914, 2) + ' mg/L' : 'sin dato'}` : 'Sin analítica de agua de esta finca: N y P₂O₅ del agua sin dato' };
 }
 function datosPlanAnual(p, campKey) {
   const camp = p.campanas && p.campanas[campKey]; if (!camp) return null;
@@ -109,7 +126,7 @@ function datosPlanAnual(p, campKey) {
   return {
     cab, sigpac: p.sigpac || [], recintos: CALC.recintosTxt(p),
     suelo: [['Analítica de suelo', s ? (s.origen === 'cartografia' ? `Cartografía de suelos (IMIDA)${s.ref ? ' · ' + s.ref : ''}` : `${fechaEs(s.fecha)}${s.ref ? ' · ' + s.ref : ''}`) : 'Sin analítica'], ['Materia orgánica', sv.mo != null ? `${fmt(sv.mo, 2)} %` : '–'], ['Nitratos (NO₃)', sv.no3 != null ? `${fmt(sv.no3, 0)} mg/kg` : '–'], ['Fósforo (P)', sv.p != null ? `${fmt(sv.p, 0)} mg/kg` : '–'], ['Potasio (K)', sv.k != null ? `${fmt(sv.k, 0)} mg/kg` : '–'], ['Textura', sv.textura || '–']],
-    agua: [['Analítica de agua', w ? `${fechaEs(w.fecha)}${w.ref ? ' · ' + w.ref : ''}` : 'Sin analítica'], ['Nitratos (NO₃)', wv.no3 != null ? `${fmt(wv.no3, 1)} mg/L` : '–']],
+    agua: [['Analítica de agua', w ? `${fechaEs(w.fecha)}${w.ref ? ' · ' + w.ref : ''}` : 'Sin analítica'], ['Nitratos (NO₃)', wv.no3 != null ? `${fmt(wv.no3, 1)} mg/L` : '–'], ['Fósforo (P₂O₅)', wv.p != null ? `${fmt(wv.p * 2.2914, 2)} mg/L` : '–']],
     balance: [['E1. N mineral del suelo', fmt(b.E1, 1)], ['E2. Mineralización de la materia orgánica', fmt(b.E2, 1)], ['E3. Estiércoles y enmiendas', fmt(b.E3, 1)], ['E4. Agua de riego', fmt(b.E4, 1)], ['Total entradas', fmt(b.entradas, 1)], b.planton ? [`Plantón (año ${b.planton.anio}) sin producción`, '–'] : [`S1. Extracciones (${fmt(b.prod, 1)} t/ha × ${fmt(b.coef, 2)} kg N/t)`, fmt(b.S1, 1)], ['Aporte de N mineral permitido', b.planton ? `< ${fmt(b.aporte, 0)}` : fmt(b.aporte, 1)], ['N previsto en el plan', fmt(b.nAplicado, 1)], ...(p.vulnerable ? [['N orgánico total (límite 170 kg N/ha)', fmt(b.nOrgTotal, 1)]] : [])],
     necesidades: NUT_TXT.map((nu, j) => [nu, fmt(nc.teor[j], 1), fmt(nc.estiercol[j], 1), fmt(nc.agua[j], 1), fmt(nc.factor[j], 2), fmt(nc.objetivo[j], 1)]),
     reparto: CALC.MESES.map((mm, k) => ({ mes: mm, obj: nc.mensual ? nc.mensual[k] : [0, 0, 0], plan: uf12[k] })),
@@ -190,6 +207,7 @@ function renderRegistros(v) {
         <p class="small muted">${meses.length ? plural(meses.length, 'mes', 'meses') + ': ' + esc(textoIntervalo(meses)) : '<span style="color:var(--danger)">El final es anterior al inicio</span>'}</p>`}
         ${r.tipo === 'fert' || r.tipo === 'riego' || r.tipo === 'plan' ? `<h3 style="margin-top:14px">Agrupar</h3><div class="filtros"><button data-ra="plan" aria-pressed="${r.agrupar === 'plan'}">Un PDF por plan</button><button data-ra="cliente" aria-pressed="${r.agrupar === 'cliente'}">Un PDF por cliente</button></div>` : ''}
         ${od !== 'no-disponible' ? `<label class="chk small" style="margin-top:12px"><input type="checkbox" id="rGu" ${r.guardar ? 'checked' : ''}> Guardar en OneDrive (${r.tipo === 'pedidos' ? 'carpeta Planes de abonado' : 'carpeta de cada cliente'})</label>` : '<p class="small muted" style="margin-top:12px">En la tablet los PDF se abren aquí y quedan en Drive; el ordenador los pasa a OneDrive.</p>'}
+        ${r.tipo === 'fert' ? (() => { const n = productosSinValor().length; return `<p class="small muted" style="margin-top:12px">Tipo de tratamiento y formas de N y P₂O₅: salen de cada producto.${n ? ` <span style="color:var(--danger)">${plural(n, 'producto usado sin completar', 'productos usados sin completar')}</span> <button class="btn peq" id="rValor">Completar</button>` : ' Todo completo.'}</p>`; })() : ''}
         ${r.tipo === 'rd' ? `<p class="small muted" style="margin-top:10px">Un PDF por cliente (unidad de producción); cada plan elegido es una hoja de cultivo.</p>${faltasHtml(elegidos, r.desdeC)}` : ''}
         ${['r6', 'r1', 'r2', 'r5b'].includes(r.tipo) ? `<p class="small muted" style="margin-top:10px">Un PDF por cliente${(() => { const sin = [...new Set(elegidos.map(claveTitular))].filter((c) => !(db.titulares[c] || {}).rea); return sin.length ? ` · <span style="color:var(--danger)">sin código REA: ${esc(sin.join(', '))}</span> (pestaña Finca)` : ''; })()}</p>` : ''}
         <div class="row" style="margin-top:14px"><button class="btn p" id="rGen" ${elegidos.length && (meses.length || POR_CAMP.includes(r.tipo)) ? '' : 'disabled'}>Generar ${r.tipo === 'pedidos' || POR_CLIENTE.includes(r.tipo) ? 'PDF por cliente' : 'PDF' + (r.agrupar === 'cliente' ? ' por cliente' : ' por plan')}</button><span class="small muted">${plural(elegidos.length, 'plan elegido', 'planes elegidos')}</span></div>
@@ -210,6 +228,7 @@ function renderRegistros(v) {
   $('#rNing', v).onclick = () => { r.sel = {}; re(); };
   $$('[data-rp]', v).forEach((c) => { c.onchange = () => { if (c.checked) r.sel[c.dataset.rp] = true; else delete r.sel[c.dataset.rp]; const b = $('#rGen', v); const n = planes.filter((p) => r.sel[p.id]).length; b.disabled = !n || !(meses.length || POR_CAMP.includes(r.tipo)); b.nextElementSibling.textContent = plural(n, 'plan elegido', 'planes elegidos'); if (r.tipo === 'rd') re(); }; });
   $$('[data-rver]', v).forEach((b) => { b.onclick = () => { const x = regResultados[+b.dataset.rver]; verPdf(x.blob, x.nombre); }; });
+  if ($('#rValor', v)) $('#rValor', v).onclick = () => completarValores(re);
   if (r.tipo === 'r1') enlazarLluvias(v, re);
   $('#rGen', v).onclick = async () => { $('#rGen', v).disabled = true; try { await generarRegistros(planes.filter((p) => r.sel[p.id]), meses); } catch (e) { toast('No se pudo generar: ' + (e.message || e), true); } re(); };
 }
@@ -508,12 +527,13 @@ function datosR1(cli, planes, meses) {
 }
 /* Registro 5-B: estiércoles con fecha de aplicación en el intervalo */
 function datosR5B(cli, planes, meses) {
-  const claves = clavesMes(meses), camps = [...new Set(meses.map((x) => x.camp))], filas = [];
-  for (const p of planes) for (const ck of camps) {
-    const camp = p.campanas && p.campanas[ck]; if (!camp || !(camp.estiercoles || []).length) continue;
+  const claves = clavesMes(meses), filas = [];
+  // Todas las campañas: el estiércol de octubre suele apuntarse en la campaña siguiente. Los de año 2 y 3 ya se registraron al aplicarse.
+  for (const p of planes) for (const camp of Object.values(p.campanas || {})) {
+    if (!(camp.estiercoles || []).length) continue;
     const b = CALC.balanceN(p, camp, analDePlan(p), 'estimado', cfg());
     camp.estiercoles.forEach((e, i) => {
-      if (!e.fecha || !claves.has(String(e.fecha).slice(0, 7))) return;
+      if ((+e.anio || 1) > 1 || !e.fecha || !claves.has(String(e.fecha).slice(0, 7))) return;
       const be = b.est[i] || {}, kg = (+e.dosis || 0) * (+p.superficie || 0);
       filas.push({ fecha: e.fecha, doc: e.doc || '', tipo: `${be.tipo || be.nombre || 'Estiércol'}: ${fmt(kg, 0)} kg`,
         transp: [e.transp, e.autor && 'DGMA ' + e.autor, e.sandach && 'SANDACH ' + e.sandach].filter(Boolean).join(' · '), matricula: e.matricula || '',

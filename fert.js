@@ -24,6 +24,34 @@
     if (/quelato|rexolin|sequestrene|bolikel|hierro|vanguard|ambra|tarafol twist|citrus mg/.test(k)) return 'micro';
     return 'bio';
   }
+  /* ---------- Valor agronómico (RD 1311/2012, anexo III, sección C) ----------
+     N nítrico y amoniacal están en riq (no3, nh4). Ureico, orgánico y P2O5 soluble van en pr.agro, aparte de riq,
+     para que «Importar de mi Excel» no los borre. pr.trat = tipo de tratamiento ('' = cobertera). */
+  const TRATAMIENTOS = ['Cobertera', 'Fondo', 'Enmienda orgánica', 'Enmienda cálcica', 'Otra enmienda'];
+  const tratamiento = (p) => (p && p.trat) || 'Cobertera';
+  function valorAgro(p) {
+    const r = p.riq || {}, a = p.agro || {}, n = n0(r.n), pt = n0(r.p2o5);
+    const suma = n0(r.no3) + n0(r.nh4) + n0(a.nur) + n0(a.norg);
+    const faltaN = Math.abs(n - suma) > Math.max(0.15, n * 0.03), faltaP = pt > 0 && a.p2o5s == null;
+    const d = (v) => (n0(v) > 0 ? n0(v) : faltaN ? null : 0); // sin desglose completo, un 0 no se da por bueno
+    return { n, no3: d(r.no3), nh4: d(r.nh4), nur: d(a.nur), norg: d(a.norg), p2o5: pt, p2o5s: pt > 0 ? (a.p2o5s ?? null) : 0, k2o: n0(r.k2o), faltaN, faltaP, falta: faltaN || faltaP };
+  }
+  /* Propuesta para lo que falta (la revisa Francis con la etiqueta): solo casos claros por el nombre, la familia o el tanque */
+  function propuestaAgro(p) {
+    const v = valorAgro(p), k = norm(p.nombre), out = {}, r2 = (x) => Math.round(x * 100) / 100;
+    const resto = r2(v.n - n0(v.no3) - n0(v.nh4) - n0(v.nur) - n0(v.norg));
+    if (v.faltaN && resto > 0) {
+      const nada = !v.no3 && !v.nh4 && !v.nur && !v.norg;
+      if (/\burea\b/.test(k) && !/nitr/.test(k)) out.nur = r2(n0(v.nur) + resto);
+      else if (nada && /\bn[ -]?32\b/.test(k)) Object.assign(out, { no3: r2(v.n / 4), nh4: r2(v.n / 4), nur: r2(v.n / 2) });
+      else if (nada && /acido nitrico|nitrato (de )?(potasa|potasi|magnesi)/.test(k)) out.no3 = v.n;
+      else if (nada && /acido.*nitrico/.test(k)) out.no3 = v.n;
+      else if (nada && /sulfato amoni|fosfato (mono|di)?amoni|\bmap\b|\bdap\b/.test(k)) out.nh4 = v.n;
+      else if (nada && p.tanque === 'E' && p.familia === 'organico') out.norg = v.n;
+    }
+    if (v.faltaP && p.tanque !== 'E') out.p2o5s = v.p2o5; // abonos solubles de los tanques 1 y 2
+    return out;
+  }
   /* Lee la hoja del Excel de productos (filas como listas: cabecera + datos) */
   function productosDesdeFilas(filas, uid) {
     const cab = (filas[0] || []).map((c) => norm(c).replace(/[^a-z0-9]/g, ''));
@@ -259,6 +287,6 @@
     return { nitrico: ACIDO_LIMPIEZA.nitrico[k] / 1000 * consumo, fosforico: ACIDO_LIMPIEZA.fosforico[k] / 1000 * consumo, consumo };
   }
 
-  const api = { diasDelMes, diaSemana, calendarioAuto, calendario, masDia, menosDia, acidoLimpieza, RIQ, NUT, PERIODOS, indice, prodDe, familiaPorNombre, productosDesdeFilas, tanquesHabituales, tanques, cantidad, mes, hayFert, ufCampana, solucion, ajustar, fertDesdeExcel, arbHaReal };
+  const api = { diasDelMes, diaSemana, calendarioAuto, calendario, masDia, menosDia, acidoLimpieza, TRATAMIENTOS, tratamiento, valorAgro, propuestaAgro, RIQ, NUT, PERIODOS, indice, prodDe, familiaPorNombre, productosDesdeFilas, tanquesHabituales, tanques, cantidad, mes, hayFert, ufCampana, solucion, ajustar, fertDesdeExcel, arbHaReal };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FERT = api;
 })(typeof window !== 'undefined' ? window : globalThis);
