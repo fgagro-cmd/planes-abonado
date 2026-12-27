@@ -321,7 +321,7 @@ function parsearRecintos(texto) {
   // Tabla del mapa de recintos: recinto; cultivo; ha; riego; zona vulnerable; uso; ha SIGPAC; origen
   const tabla = t.replace(/^\ufeff/, '').split('\n').map((l) => l.split(l.includes('\t') ? '\t' : ';').map((c) => c.trim())).filter((c) => c.length >= 7 && deRef(c[0]));
   if (tabla.length) {
-    for (const c of tabla) { const h = parseFloat(c[2].replace(',', '.')); rec({ ...deRef(c[0]), uso: /^[A-Z]{2}$/.test(c[5]) ? c[5] : '', sup: h > 0 ? h : null }); Object.assign(out[out.length - 1], { cultivo: c[1], riego: c[3], zv: c[4] }); }
+    for (const c of tabla) { const h = parseFloat(c[2].replace(',', '.')); rec({ ...deRef(c[0]), uso: /^[A-Z]{2}$/.test(c[5]) ? c[5] : '', sup: h > 0 ? h : null }); Object.assign(out[out.length - 1], { cultivo: c[1], riego: c[3], zv: c[4], hs: parseFloat(c[6].replace(',', '.')) || null }); }
     // Un recinto con dos cultivos llega en dos líneas y así se queda: cada plan coge la suya
     return out;
   }
@@ -363,11 +363,18 @@ function parsearRecintos(texto) {
 const MAPA_RECINTOS = 'https://fgagro-cmd.github.io/asesor/recintos/index.html';
 const raizCultivo = (c) => String(c || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().slice(0, 5);
 const claveRecinto = (r) => [r.prov, r.mun, r.agr, r.zona, r.pol, r.par, r.rec].map((x) => String(x ?? '').trim() || '0').join(':');
-/* Del mapa llegan todas las fincas del cliente y el plan es una sola: se marcan las del cultivo del plan que no están ya en otro plan suyo */
+/* Del mapa llegan todas las fincas del cliente y el plan es una sola: se marcan las del cultivo del plan que no están ya en otro plan suyo.
+   Un recinto puede repartirse entre varios planes, cada uno con sus hectáreas: se descuenta lo que ya tienen los otros y se propone lo que queda */
+const quedaAlgo = (queda, de) => queda > Math.max(0.02, de * 0.03);
 function prepararRecintos(lista, p) {
   const c = raizCultivo(p.tipoCultivo || p.cultivo), hay = !!c && lista.some((r) => raizCultivo(r.cultivo) === c), propios = new Set((p.sigpac || []).map(claveRecinto));
-  const otros = db.planes.filter((q) => q.id !== p.id && claveTitular(q) === claveTitular(p) && !planDeBaja(q) && (q.sigpac || []).length).map((q) => [q.nombre, new Set(q.sigpac.map(claveRecinto))]);
-  return lista.map((r) => { const k = claveRecinto(r), en = otros.filter(([, s]) => s.has(k)).map(([n]) => n); return { ...r, en, propio: propios.has(k), si: !en.length && !(hay && r.cultivo && raizCultivo(r.cultivo) !== c) }; });
+  const otros = db.planes.filter((q) => q.id !== p.id && claveTitular(q) === claveTitular(p) && !planDeBaja(q) && (q.sigpac || []).length);
+  return lista.map((r) => {
+    const k = claveRecinto(r), rc = raizCultivo(r.cultivo), en = [];
+    for (const q of otros) { const xs = q.sigpac.filter((x) => claveRecinto(x) === k); if (xs.length) en.push({ nombre: q.nombre, ha: xs.reduce((s, x) => s + (+x.sup || 0), 0), mismo: !rc || !raizCultivo(q.tipoCultivo || q.cultivo) || raizCultivo(q.tipoCultivo || q.cultivo) === rc }); }
+    const de = +r.sup || 0, queda = Math.round((de - en.filter((x) => x.mismo).reduce((s, x) => s + x.ha, 0)) * 10000) / 10000, comp = en.some((x) => x.mismo), cabe = !comp || quedaAlgo(queda, de);
+    return { ...r, en, de, queda, comp, propio: propios.has(k), sup: comp && cabe ? queda : r.sup, si: cabe && !(hay && rc && rc !== c) };
+  });
 }
 function pegarRecintos(p, re) {
   const habia = (p.sigpac || []).length;
@@ -385,6 +392,9 @@ function pegarRecintos(p, re) {
     const v = van(), n = v.length, ok = $('#sgOk', m); ok.disabled = !n; ok.textContent = n ? `Añadir ${plural(n, 'recinto', 'recintos')}` : 'Añadir';
     const t = $('#sgTot', m); if (!t) return;
     const ha = v.reduce((s, r) => s + (+r.sup || 0), 0) + (sust() ? 0 : (p.sigpac || []).reduce((s, r) => s + (+r.sup || 0), 0)), zv = v.filter((r) => r.zv), si = zv.filter((r) => r.zv === 'Sí').length, a = [];
+    const mal = v.find((r) => !(r.sup > 0)); if (mal && lista.some((r) => r.sup > 0)) a.push(`Pon las hectáreas de ${[mal.pol, mal.par, mal.rec].join(':')}.`);
+    const porRec = new Map(); for (const r of v) { const k = claveRecinto(r), x = porRec.get(k) || { r, ha: 0 }; x.ha += +r.sup || 0; porRec.set(k, x); }
+    for (const { r, ha: h } of porRec.values()) { const t2 = h + r.en.reduce((s, x) => s + x.ha, 0); if (r.hs > 0 && t2 > r.hs * 1.02 + 0.005) a.push(`${[r.pol, r.par, r.rec].join(':')}: entre todos los planes suman ${fmt(t2, 2)} ha y el recinto tiene ${fmt(r.hs, 2)}.`); }
     if (n && p.superficie && Math.abs(ha - p.superficie) > 0.005) a.push(`El plan tiene ${fmt(p.superficie, 2)} ha: esa superficie no se cambia.`);
     if (zv.length && si && !p.zv) a.push(`Según el SIGPAC ${si === n ? 'están' : `${si} de ${n} están`} en zona vulnerable y el plan dice «No». Revísalo en Finca: no lo cambio.`);
     if (zv.length === n && n && !si && p.zv) a.push('Según el SIGPAC no están en zona vulnerable y el plan dice que sí. Revísalo en Finca: no lo cambio.');
@@ -394,7 +404,8 @@ function pegarRecintos(p, re) {
     const sin = lista.filter((r) => !(r.sup > 0));
     $('#sgPrev', m).innerHTML = !lista.length ? (hayTxt ? '<span style="color:var(--danger)">No reconozco ningún recinto: revisa que haya polígono, parcela y recinto.</span>' : '') : `${sin.length && sin.every((r) => r.prov && r.mun) ? `<div class="banner" style="margin:0 0 8px;display:block">${sin.length === 1 ? 'Un recinto viene' : `${sin.length} recintos vienen`} sin superficie. <a href="${MAPA_RECINTOS}#r=${esc([...new Set(lista.map(claveRecinto))].join(','))}" target="_blank" rel="noopener" id="sgComp">Completarlos en el mapa</a>, copiar y pegar aquí.</div>` : ''}
       <div id="sgTot" style="margin-bottom:6px"></div>${lista.length > 3 ? '<div class="row" style="margin-bottom:6px"><button class="btn peq" data-sgt="1">Marcar todos</button><button class="btn peq" data-sgt="0">Ninguno</button></div>' : ''}
-      ${lista.map((r, i) => `<label class="chk" style="padding:7px 0;border-top:1px solid var(--line);align-items:flex-start"><input type="checkbox" data-sgr="${i}" ${r.si ? 'checked' : ''} style="margin-top:3px"><span><b>${esc([r.pol, r.par, r.rec].join(':'))}</b>${r.cultivo ? ` · ${esc(r.cultivo)}` : ''} · ${r.sup > 0 ? `${fmt(r.sup, 2)} ha` : 'sin superficie'}<span class="small muted" style="display:block">${esc([r.municipio || (r.mun ? `Municipio ${r.mun}` : ''), r.uso, r.riego, r.zv === 'Sí' ? 'zona vulnerable' : ''].filter(Boolean).join(' · '))}${r.propio ? ' · <b>ya está en este plan</b>' : ''}${r.en.length ? ` · <b>ya está en ${esc(r.en.join(', '))}</b>` : ''}</span></span></label>`).join('')}`;
+      ${lista.map((r, i) => `<div style="display:flex;gap:10px;align-items:center;border-top:1px solid var(--line)"><label class="chk" style="padding:7px 0;align-items:flex-start;flex:1;min-width:0"><input type="checkbox" data-sgr="${i}" ${r.si ? 'checked' : ''} style="margin-top:3px"><span><b>${esc([r.pol, r.par, r.rec].join(':'))}</b>${r.cultivo ? ` · ${esc(r.cultivo)}` : ''}<span class="small muted" style="display:block">${esc([r.municipio || (r.mun ? `Municipio ${r.mun}` : ''), r.uso, r.riego, r.zv === 'Sí' ? 'zona vulnerable' : ''].filter(Boolean).join(' · '))}${r.propio ? ' · <b>ya está en este plan</b>' : ''}${r.en.length ? `<br><b>También en ${r.en.map((x) => `${esc(x.nombre)} (${fmt(x.ha, 2)} ha)`).join(', ')}.</b>${r.comp ? (quedaAlgo(r.queda, r.de) ? ` Quedan ${fmt(r.queda, 2)} de ${fmt(r.de, 2)} ha.` : ' No quedan hectáreas libres.') : ''}` : ''}</span></span></label><label class="small muted" style="flex:none;display:flex;align-items:center;gap:5px"><input class="cell" data-sgh="${i}" inputmode="decimal" value="${esc(fmtIn(r.sup))}" aria-label="Hectáreas de ${esc([r.pol, r.par, r.rec].join(':'))} en este plan" style="width:74px;text-align:right">ha</label></div>`).join('')}`;
+    $$('[data-sgh]', m).forEach((c) => { c.oninput = () => { const v = parseFloat(c.value.trim().replace(',', '.')), r = lista[+c.dataset.sgh]; r.sup = v > 0 ? Math.round(v * 10000) / 10000 : null; if (r.sup && !r.si) { r.si = true; $(`[data-sgr="${c.dataset.sgh}"]`, m).checked = true; } suma(); }; });
     $$('[data-sgr]', m).forEach((c) => { c.onchange = () => { lista[+c.dataset.sgr].si = c.checked; suma(); }; });
     $$('[data-sgt]', m).forEach((b) => { b.onclick = () => { lista.forEach((r) => { r.si = b.dataset.sgt === '1'; }); $$('[data-sgr]', m).forEach((c) => { c.checked = b.dataset.sgt === '1'; }); suma(); }; });
     const co = $('#sgComp', m); if (co) co.onclick = () => { setTimeout(() => { $('#sgTxt', m).value = ''; leer(''); }, 300); };
