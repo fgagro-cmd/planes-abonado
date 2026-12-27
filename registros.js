@@ -305,9 +305,26 @@ function supHa(txt) {
   if (v > 1000) v = v / 10000; // venía en m²
   return Math.round(v * 10000) / 10000;
 }
+const MUNICIPIOS_30 = ['Abanilla', 'Abarán', 'Águilas', 'Albudeite', 'Alcantarilla', 'Aledo', 'Alguazas', 'Alhama de Murcia', 'Archena', 'Beniel', 'Blanca', 'Bullas', 'Calasparra', 'Campos del Río', 'Caravaca de la Cruz', 'Cartagena', 'Cehegín', 'Ceutí', 'Cieza', 'Fortuna', 'Fuente Álamo de Murcia', 'Jumilla', 'Librilla', 'Lorca', 'Lorquí', 'Mazarrón', 'Molina de Segura', 'Moratalla', 'Mula', 'Murcia', 'Ojós', 'Pliego', 'Puerto Lumbreras', 'Ricote', 'San Javier', 'San Pedro del Pinatar', 'Torre-Pacheco', 'Las Torres de Cotillas', 'Totana', 'Ulea', 'La Unión', 'Villanueva del Río Segura', 'Yecla', 'Santomera', 'Los Alcázares'];
 function parsearRecintos(texto) {
   const out = [], t = String(texto || '').replace(/\r/g, '');
   const rec = (o) => { if (o.pol != null && o.par != null) out.push({ prov: o.prov ?? '', mun: o.mun ?? '', municipio: o.municipio || '', agr: o.agr ?? '', zona: o.zona ?? '', pol: o.pol, par: o.par, rec: o.rec ?? '', uso: o.uso || '', sup: o.sup ?? null }); };
+  const deRef = (c) => { const x = String(c || '').trim().split(':'); return x.length === 7 && x.every((y) => /^\d+$/.test(y)) ? { prov: x[0], mun: x[1], municipio: x[0] === '30' ? MUNICIPIOS_30[+x[1] - 1] || '' : '', agr: x[2], zona: x[3], pol: x[4], par: x[5], rec: x[6] } : null; };
+  // XML del croquis del visor SIGPAC: solo la referencia (y la superficie, en m², si se dibujó)
+  if (/<LINEA_DECLARACION/i.test(t)) {
+    for (const l of new DOMParser().parseFromString(t, 'text/xml').getElementsByTagName('LINEA_DECLARACION')) {
+      const v = (k) => { const e = l.getElementsByTagName(k)[0]; return e ? e.textContent.trim() : ''; }, r = deRef(['PROV', 'MUN_CAT', 'AGREGADO', 'ZONA', 'POLIGONO', 'PARCELA', 'RECINTO'].map(v).join(':')), m2 = parseFloat((v('SUPERFICIE_DECLARADA') || v('DN_SURFACE')).replace(',', '.'));
+      if (r) rec({ ...r, sup: m2 > 0 ? Math.round(m2) / 10000 : null });
+    }
+    return out;
+  }
+  // Tabla del mapa de recintos: recinto; cultivo; ha; riego; zona vulnerable; uso; ha SIGPAC; origen
+  const tabla = t.replace(/^\ufeff/, '').split('\n').map((l) => l.split(l.includes('\t') ? '\t' : ';').map((c) => c.trim())).filter((c) => c.length >= 7 && deRef(c[0]));
+  if (tabla.length) {
+    for (const c of tabla) { const h = parseFloat(c[2].replace(',', '.')); rec({ ...deRef(c[0]), uso: /^[A-Z]{2}$/.test(c[5]) ? c[5] : '', sup: h > 0 ? h : null }); Object.assign(out[out.length - 1], { cultivo: c[1], riego: c[3], zv: c[4] }); }
+    // Un recinto con dos cultivos llega en dos líneas y así se queda: cada plan coge la suya
+    return out;
+  }
   // a) Texto con etiquetas (copiado del visor SIGPAC): un bloque por «Provincia»
   if (/parcela/i.test(t) && /pol[ií]gono/i.test(t)) {
     const bloques = t.split(/(?=provincia\s*[:=]?\s*\d)/i).filter((b) => /parcela/i.test(b));
@@ -342,6 +359,59 @@ function parsearRecintos(texto) {
   return out;
 }
 
+/* ---------- Pegar recintos en un plan ---------- */
+const MAPA_RECINTOS = 'https://fgagro-cmd.github.io/asesor/recintos/index.html';
+const raizCultivo = (c) => String(c || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().slice(0, 5);
+const claveRecinto = (r) => [r.prov, r.mun, r.agr, r.zona, r.pol, r.par, r.rec].map((x) => String(x ?? '').trim() || '0').join(':');
+/* Del mapa llegan todas las fincas del cliente y el plan es una sola: se marcan las del cultivo del plan que no están ya en otro plan suyo */
+function prepararRecintos(lista, p) {
+  const c = raizCultivo(p.tipoCultivo || p.cultivo), hay = !!c && lista.some((r) => raizCultivo(r.cultivo) === c), propios = new Set((p.sigpac || []).map(claveRecinto));
+  const otros = db.planes.filter((q) => q.id !== p.id && claveTitular(q) === claveTitular(p) && !planDeBaja(q) && (q.sigpac || []).length).map((q) => [q.nombre, new Set(q.sigpac.map(claveRecinto))]);
+  return lista.map((r) => { const k = claveRecinto(r), en = otros.filter(([, s]) => s.has(k)).map(([n]) => n); return { ...r, en, propio: propios.has(k), si: !en.length && !(hay && r.cultivo && raizCultivo(r.cultivo) !== c) }; });
+}
+function pegarRecintos(p, re) {
+  const habia = (p.sigpac || []).length;
+  const m = modal('Pegar recintos SIGPAC', `<p class="small">Abre el mapa de recintos, elige los recintos (con el nº de expediente de la PAC salen todos) y pulsa «Copiar recintos». Luego pégalos aquí.</p>
+    <a class="btn p" id="sgMapa" href="${MAPA_RECINTOS}" target="_blank" rel="noopener" style="justify-content:center;text-decoration:none;margin-bottom:8px">Abrir el mapa de recintos</a>
+    <textarea id="sgTxt" rows="5" style="width:100%" aria-label="Recintos pegados" placeholder="Pega aquí"></textarea>
+    <label class="small" style="display:block;margin-top:6px">O elige el fichero del mapa o el XML del visor SIGPAC <input type="file" id="sgFich" accept=".csv,.txt,.xml,text/csv,text/plain,text/xml" style="max-width:100%"></label>
+    <details class="small muted" style="margin-top:6px"><summary>Otras listas que valen</summary>De la PAC, de una hoja de cálculo o del visor: una línea por recinto con el código (30:29:0:0:12:45:1) o con provincia, municipio, polígono, parcela y recinto en columnas. La superficie en ha y el uso (CI, FY…) se recogen si aparecen.</details>
+    <div id="sgPrev" class="small" style="margin-top:8px"></div>
+    <label class="chk small" style="margin-top:8px${habia ? '' : ';display:none'}"><input type="checkbox" id="sgSust"> Sustituir ${habia === 1 ? 'el recinto que ya tiene' : `los ${habia} recintos que ya tiene`} el plan</label>`,
+  { pie: '<button class="btn" data-cerrar>Cancelar</button><button class="btn p" id="sgOk" disabled>Añadir</button>', ancho: true });
+  let lista = [], hayTxt = false;
+  const sust = () => $('#sgSust', m).checked, van = () => lista.filter((r) => r.si && (sust() || !r.propio));
+  const suma = () => {
+    const v = van(), n = v.length, ok = $('#sgOk', m); ok.disabled = !n; ok.textContent = n ? `Añadir ${plural(n, 'recinto', 'recintos')}` : 'Añadir';
+    const t = $('#sgTot', m); if (!t) return;
+    const ha = v.reduce((s, r) => s + (+r.sup || 0), 0) + (sust() ? 0 : (p.sigpac || []).reduce((s, r) => s + (+r.sup || 0), 0)), zv = v.filter((r) => r.zv), si = zv.filter((r) => r.zv === 'Sí').length, a = [];
+    if (n && p.superficie && Math.abs(ha - p.superficie) > 0.005) a.push(`El plan tiene ${fmt(p.superficie, 2)} ha: esa superficie no se cambia.`);
+    if (zv.length && si && !p.zv) a.push(`Según el SIGPAC ${si === n ? 'están' : `${si} de ${n} están`} en zona vulnerable y el plan dice «No». Revísalo en Finca: no lo cambio.`);
+    if (zv.length === n && n && !si && p.zv) a.push('Según el SIGPAC no están en zona vulnerable y el plan dice que sí. Revísalo en Finca: no lo cambio.');
+    t.innerHTML = `<b>${plural(n, 'recinto marcado', 'recintos marcados')}</b>${n ? ` · el plan quedaría con ${fmt(ha, 2)} ha en recintos` : ''}${a.map((x) => `<br><span style="color:var(--danger)">${esc(x)}</span>`).join('')}`;
+  };
+  const dib = () => {
+    const sin = lista.filter((r) => !(r.sup > 0));
+    $('#sgPrev', m).innerHTML = !lista.length ? (hayTxt ? '<span style="color:var(--danger)">No reconozco ningún recinto: revisa que haya polígono, parcela y recinto.</span>' : '') : `${sin.length && sin.every((r) => r.prov && r.mun) ? `<div class="banner" style="margin:0 0 8px;display:block">${sin.length === 1 ? 'Un recinto viene' : `${sin.length} recintos vienen`} sin superficie. <a href="${MAPA_RECINTOS}#r=${esc([...new Set(lista.map(claveRecinto))].join(','))}" target="_blank" rel="noopener" id="sgComp">Completarlos en el mapa</a>, copiar y pegar aquí.</div>` : ''}
+      <div id="sgTot" style="margin-bottom:6px"></div>${lista.length > 3 ? '<div class="row" style="margin-bottom:6px"><button class="btn peq" data-sgt="1">Marcar todos</button><button class="btn peq" data-sgt="0">Ninguno</button></div>' : ''}
+      ${lista.map((r, i) => `<label class="chk" style="padding:7px 0;border-top:1px solid var(--line);align-items:flex-start"><input type="checkbox" data-sgr="${i}" ${r.si ? 'checked' : ''} style="margin-top:3px"><span><b>${esc([r.pol, r.par, r.rec].join(':'))}</b>${r.cultivo ? ` · ${esc(r.cultivo)}` : ''} · ${r.sup > 0 ? `${fmt(r.sup, 2)} ha` : 'sin superficie'}<span class="small muted" style="display:block">${esc([r.municipio || (r.mun ? `Municipio ${r.mun}` : ''), r.uso, r.riego, r.zv === 'Sí' ? 'zona vulnerable' : ''].filter(Boolean).join(' · '))}${r.propio ? ' · <b>ya está en este plan</b>' : ''}${r.en.length ? ` · <b>ya está en ${esc(r.en.join(', '))}</b>` : ''}</span></span></label>`).join('')}`;
+    $$('[data-sgr]', m).forEach((c) => { c.onchange = () => { lista[+c.dataset.sgr].si = c.checked; suma(); }; });
+    $$('[data-sgt]', m).forEach((b) => { b.onclick = () => { lista.forEach((r) => { r.si = b.dataset.sgt === '1'; }); $$('[data-sgr]', m).forEach((c) => { c.checked = b.dataset.sgt === '1'; }); suma(); }; });
+    const co = $('#sgComp', m); if (co) co.onclick = () => { setTimeout(() => { $('#sgTxt', m).value = ''; leer(''); }, 300); };
+    suma();
+  };
+  const leer = (t) => { hayTxt = !!t.trim(); lista = prepararRecintos(parsearRecintos(t), p); dib(); };
+  $('#sgTxt', m).oninput = (e) => leer(e.target.value);
+  $('#sgFich', m).onchange = (e) => { const f = e.target.files[0]; if (f) f.text().then((t) => { $('#sgTxt', m).value = ''; leer(t); }, () => toast('No se pudo leer el fichero', true)); };
+  $('#sgSust', m).onchange = suma;
+  $('#sgOk', m).onclick = () => {
+    const v = van().map(({ prov, mun, municipio, agr, zona, pol, par, rec, uso, sup }) => ({ prov, mun, municipio, agr, zona, pol, par, rec, uso, sup })); if (!v.length) return;
+    const nueva = (sust() ? [] : (p.sigpac || [])).concat(v);
+    commit(() => { p.sigpac = nueva; if (!p.superficie) p.superficie = Math.round(p.sigpac.reduce((s, r) => s + (+r.sup || 0), 0) * 10000) / 10000 || null; }, { render: false });
+    cerrarModal(); re(); toast(plural(v.length, 'recinto añadido', 'recintos añadidos'));
+  };
+}
+
 /* ---------- Ficha: titular y recintos (pestaña Finca) ---------- */
 function htmlRD(p) {
   const t = titularDe(p), rs = p.sigpac || [];
@@ -357,8 +427,8 @@ function htmlRD(p) {
     </div>
     <h3 style="margin-top:14px">Recintos SIGPAC de este plan <span class="small muted" style="font-weight:400">${rs.length ? `${plural(rs.length, 'recinto', 'recintos')} · ${fmt(tot, 4)} ha` : ''}</span> ${dif ? `<span class="chip amb">no coincide con la superficie del plan (${fmt(p.superficie, 2)} ha)</span>` : ''}</h3>
     ${rs.length ? `<div class="scroll-x"><table class="t"><tr><th>Prov.</th><th>Mun.</th><th>Municipio</th><th>Agr.</th><th>Zona</th><th>Pol.</th><th>Parc.</th><th>Rec.</th><th>Uso</th><th class="n">Sup. (ha)</th><th></th></tr>
-      ${rs.map((r, i) => `<tr>${c(i, 'prov', r.prov, '44px')}${c(i, 'mun', r.mun, '50px')}${c(i, 'municipio', r.municipio)}${c(i, 'agr', r.agr, '40px')}${c(i, 'zona', r.zona, '40px')}${c(i, 'pol', r.pol, '50px')}${c(i, 'par', r.par, '56px')}${c(i, 'rec', r.rec, '46px')}${c(i, 'uso', r.uso, '44px')}${c(i, 'sup', r.sup, '80px')}<td><button class="btn peq rojo" data-sgdel="${i}">Quitar</button></td></tr>`).join('')}</table></div>` : '<p class="small muted">Sin recintos. Pega la lista de la PAC o del visor SIGPAC.</p>'}
-    <div class="row" style="margin-top:8px"><button class="btn peq p" id="sgPegar">Pegar una lista…</button><button class="btn peq" id="sgAdd">+ Recinto</button>${rs.length && !p.superficie ? '<button class="btn peq" id="sgSup">Usar la suma como superficie</button>' : ''}</div></div>`;
+      ${rs.map((r, i) => `<tr>${c(i, 'prov', r.prov, '44px')}${c(i, 'mun', r.mun, '50px')}${c(i, 'municipio', r.municipio)}${c(i, 'agr', r.agr, '40px')}${c(i, 'zona', r.zona, '40px')}${c(i, 'pol', r.pol, '50px')}${c(i, 'par', r.par, '56px')}${c(i, 'rec', r.rec, '46px')}${c(i, 'uso', r.uso, '44px')}${c(i, 'sup', r.sup, '80px')}<td><button class="btn peq rojo" data-sgdel="${i}">Quitar</button></td></tr>`).join('')}</table></div>` : '<p class="small muted">Sin recintos. Elígelos en el mapa de recintos y pégalos.</p>'}
+    <div class="row" style="margin-top:8px"><button class="btn peq p" id="sgPegar">Pegar recintos…</button><button class="btn peq" id="sgAdd">+ Recinto</button>${rs.length && !p.superficie ? '<button class="btn peq" id="sgSup">Usar la suma como superficie</button>' : ''}</div></div>`;
 }
 function enlazarRD(el, p) {
   const re = () => renderDetalleSoloCuerpo();
@@ -367,27 +437,7 @@ function enlazarRD(el, p) {
   $$('[data-sgdel]', el).forEach((b) => { b.onclick = () => { commit(() => { p.sigpac.splice(+b.dataset.sgdel, 1); }, { render: false }); re(); }; });
   $('#sgAdd', el).onclick = () => { commit(() => { const u = (p.sigpac || []).slice(-1)[0] || {}; p.sigpac = p.sigpac || []; p.sigpac.push({ prov: u.prov || '30', mun: u.mun || '', municipio: u.municipio || '', agr: u.agr || '0', zona: u.zona || '0', pol: '', par: '', rec: '', uso: u.uso || '', sup: null }); }, { render: false }); re(); };
   const bs = $('#sgSup', el); if (bs) bs.onclick = () => { commit(() => { p.superficie = Math.round(p.sigpac.reduce((s, r) => s + (+r.sup || 0), 0) * 10000) / 10000; }, { render: false }); re(); };
-  $('#sgPegar', el).onclick = () => {
-    const m = modal('Pegar recintos SIGPAC', `<p class="small">Copia los recintos de la declaración de la PAC, de una hoja de cálculo o del visor SIGPAC y pégalos aquí. Vale una línea por recinto con el código (30:29:0:0:12:45:1) o con provincia, municipio, polígono, parcela y recinto en columnas; la superficie en ha y el uso (CI, FY…) se recogen si aparecen.</p>
-      <textarea id="sgTxt" rows="7" style="width:100%" placeholder="30:29:0:0:12:45:1  CI  1,2345"></textarea>
-      <div id="sgPrev" class="small" style="margin-top:8px"></div>
-      <label class="chk small" style="margin-top:8px"><input type="checkbox" id="sgSust" ${(p.sigpac || []).length ? '' : 'checked'}> Sustituir los recintos que ya tiene el plan</label>`,
-    { pie: '<button class="btn" data-cerrar>Cancelar</button><button class="btn p" id="sgOk" disabled>Añadir</button>', ancho: true });
-    $$('[data-cerrar]', m).forEach((b) => { b.onclick = cerrarModal; });
-    let lista = [];
-    $('#sgTxt', m).oninput = (e) => {
-      lista = parsearRecintos(e.target.value);
-      $('#sgOk', m).disabled = !lista.length;
-      $('#sgPrev', m).innerHTML = lista.length ? `<b>${plural(lista.length, 'recinto encontrado', 'recintos encontrados')}</b> · ${fmt(lista.reduce((s, r) => s + (+r.sup || 0), 0), 4)} ha
-        <table class="t" style="margin-top:6px"><tr><th>Prov.</th><th>Mun.</th><th>Pol.</th><th>Parc.</th><th>Rec.</th><th>Uso</th><th class="n">ha</th></tr>${lista.slice(0, 40).map((r) => `<tr><td>${esc(r.prov)}</td><td>${esc(r.mun)}${r.municipio ? ' ' + esc(r.municipio) : ''}</td><td>${esc(r.pol)}</td><td>${esc(r.par)}</td><td>${esc(r.rec)}</td><td>${esc(r.uso)}</td><td class="n">${fmt(r.sup, 4)}</td></tr>`).join('')}</table>` : (e.target.value.trim() ? '<span style="color:var(--danger)">No reconozco ningún recinto: revisa que haya polígono, parcela y recinto.</span>' : '');
-    };
-    $('#sgOk', m).onclick = () => {
-      const sust = $('#sgSust', m).checked;
-      commit(() => { p.sigpac = (sust ? [] : (p.sigpac || [])).concat(lista); if (!p.superficie) p.superficie = Math.round(p.sigpac.reduce((s, r) => s + (+r.sup || 0), 0) * 10000) / 10000 || null; }, { render: false });
-      cerrarModal(); re(); toast(`${plural(lista.length, 'recinto añadido', 'recintos añadidos')}`);
-    };
-    enfocar('#sgTxt');
-  };
+  $('#sgPegar', el).onclick = () => pegarRecintos(p, re);
 }
 
 /* ---------- Datos del documento ---------- */

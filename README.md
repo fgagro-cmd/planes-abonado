@@ -75,5 +75,8 @@ En **Google Drive**, no en este repositorio (es público: aquí no hay datos de 
 | `sw.js`, `manifest.webmanifest`, `icons/` | Instalación y apertura sin conexión |
 | `vendor/` | SheetJS (leer Excel) y jsPDF + autoTable (PDF) |
 
+## Recintos SIGPAC de un plan (1.18.0)
+Finca › «Pegar recintos…» lee lo que copia el [mapa de recintos](https://fgagro-cmd.github.io/asesor/recintos/index.html) (repo `asesor`), su fichero CSV, el XML del visor SIGPAC y las listas de siempre. Marca solos los del cultivo del plan que no están en otro plan del mismo cliente. No cambia la superficie del plan (salvo si está vacía) ni la zona vulnerable: solo avisa.
+
 ## Actualizar la app
 Al cambiar cualquier archivo, sube `VERSION` en `sw.js` y `APP_VERSION` en `app.js`. Los datos están en Drive y no se tocan.
