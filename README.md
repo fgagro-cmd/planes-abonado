@@ -79,4 +79,7 @@ En **Google Drive**, no en este repositorio (es público: aquí no hay datos de 
 Finca › «Pegar recintos…» lee lo que copia el [mapa de recintos](https://fgagro-cmd.github.io/asesor/recintos/index.html) (repo `asesor`), su fichero CSV, el XML del visor SIGPAC y las listas de siempre. Marca solos los del cultivo del plan que no están en otro plan del mismo cliente. Un recinto puede estar en varios planes, cada uno con sus hectáreas: se propone lo que queda y avisa si entre todos pasan de la superficie del recinto. No cambia la superficie del plan (salvo si está vacía) ni la zona vulnerable: solo avisa.
 
 ## Actualizar la app
-Al cambiar cualquier archivo, sube `VERSION` en `sw.js` y `APP_VERSION` en `app.js`. Los datos están en Drive y no se tocan.
+Al cambiar cualquier archivo, sube `VERSION` en `sw.js` y `APP_VERSION` en `app.js`. Los datos están en Drive y no se tocan. Cada versión se guarda entera en su propia caché: hasta que no ha bajado completa, sigue abriéndose la anterior.
+
+## Pruebas (antes de cada subida)
+`node --test --test-reporter=spec test/*.test.js` (hacen falta Node 22 y Playwright con Chromium). Si algo falla, no se sube. Comprueban los cálculos, los PDF, dos equipos a la vez, la lectura de datos anteriores, que abre sin conexión y que se actualiza entera. Los datos de `test/` son inventados y `test/comun.js` es el mismo fichero en todas las apps.
