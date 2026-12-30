@@ -2,7 +2,7 @@
 /* Planes de abonado · FG Agro — app de escritorio (Edge o Chrome en Windows).
    Fase 1: planes (fincas), analíticas compartidas, riego y balance de N con PDF estimado y cerrado.
    Los datos viven en OneDrive (carpeta «_App planes de abonado»), no en el código. */
-const APP_VERSION = '1.18.2';
+const APP_VERSION = '1.18.3';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1515,6 +1515,7 @@ async function generarInforme(p, campKey, i, { abrir = true, silencio = false, p
     if (pedido) {
       const hechos = await pedidosAuto([p.cliente || 'Sin cliente'], campKey, i).catch(() => []);
       if (hechos.length && !silencio) toast('Hoja de pedido creada: ' + hechos.join(', '));
+      else if ((hechos.sinProductos || []).length && !silencio) toast('Informe guardado. ' + textoSinPedido(hechos.sinProductos));
       escribirEstadoEnvio();
     }
     return true;
@@ -1525,6 +1526,8 @@ async function generarInforme(p, campKey, i, { abrir = true, silencio = false, p
    «Pedido <cliente> <Mes> <año>.pdf» en «Planes de abonado» (la tablet lo deja en Drive y el ordenador lo pasa).
    «Planes de abonado/_estado envio.json» dice, por mes y cliente, qué planes tiene y cuáles están hechos. */
 const pedidoAutoDe = (cli) => !!((db.titulares || {})[cli] || {}).pedidoAuto;
+/* 1.18.3: por qué un cliente marcado y completo se queda sin hoja de pedido */
+const textoSinPedido = (clis) => `Sin abonos este mes, no llevan hoja de pedido: ${clis.join(', ')}`;
 const nombrePedido = (cli, campKey, i) => `Pedido ${cli} ${CALC.MESES[i]} ${campKey}.pdf`;
 function planesClienteMes(cli, campKey, i, d = db) {
   return d.planes.filter((q) => (q.cliente || 'Sin cliente') === cli && !bajaEn(q, campKey, i) && q.campanas && q.campanas[campKey])
@@ -1710,7 +1713,7 @@ function renderInformes(v) {
       const sinP = hechos.sinProductos || [];
       const faltan = clis.filter((c) => !hechos.includes(c) && !sinP.includes(c));
       const txtSin = sinP.length ? ` · sin abonos este mes (no llevan hoja): ${sinP.join(', ')}` : '';
-      toast(hechos.length ? `Hojas de pedido creadas: ${hechos.join(', ')}${txtSin}${faltan.length ? ` · sin todos los informes: ${faltan.join(', ')}` : ''}` : sinP.length ? `Sin abonos este mes, no llevan hoja de pedido: ${sinP.join(', ')}` : 'Ningún cliente marcado tiene todos sus informes del mes', !hechos.length && !sinP.length);
+      toast(hechos.length ? `Hojas de pedido creadas: ${hechos.join(', ')}${txtSin}${faltan.length ? ` · sin todos los informes: ${faltan.join(', ')}` : ''}` : sinP.length ? textoSinPedido(sinP) : 'Ningún cliente marcado tiene todos sus informes del mes', !hechos.length && !sinP.length);
     } catch (e) { toast('No se pudo crear: ' + (e.message || e), true); }
     escribirEstadoEnvio(); renderAll();
   };
@@ -1750,7 +1753,8 @@ function renderInformes(v) {
     let pedidos = [];
     try { pedidos = await pedidosAuto(lote.map(({ p }) => p.cliente || 'Sin cliente'), ui.camp, i); } catch (e) { errores.push('Hojas de pedido: ' + (e.message || e)); }
     escribirEstadoEnvio();
-    $('.cuerpo', md).innerHTML = `${pedidos.length ? `<p class="small">Hojas de pedido: ${esc(pedidos.join(', '))}.</p>` : ''}<p><b>${plural(lote.length - errores.length, 'informe generado', 'informes generados')}</b> ${od === 'listo' ? `en la carpeta de cada cliente y en <code>${esc(CARPETA_INFORMES)}</code>` : 'en Drive: el ordenador los pasará a OneDrive'}.</p>${errores.length ? `<p class="rojo small">${errores.map(esc).join('<br>')}</p>` : ''}`;
+    const sinPed = pedidos.sinProductos || [];
+    $('.cuerpo', md).innerHTML = `${pedidos.length ? `<p class="small">Hojas de pedido: ${esc(pedidos.join(', '))}.</p>` : ''}${sinPed.length ? `<p class="small">${esc(textoSinPedido(sinPed))}.</p>` : ''}<p><b>${plural(lote.length - errores.length, 'informe generado', 'informes generados')}</b> ${od === 'listo' ? `en la carpeta de cada cliente y en <code>${esc(CARPETA_INFORMES)}</code>` : 'en Drive: el ordenador los pasará a OneDrive'}.</p>${errores.length ? `<p class="rojo small">${errores.map(esc).join('<br>')}</p>` : ''}`;
     const pie = document.createElement('footer'); pie.innerHTML = '<button class="btn p" data-cerrar>Cerrar</button>'; md.appendChild(pie);
     $$('[data-cerrar]', md).forEach((b) => { b.onclick = cerrarModal; });
     renderAll();
