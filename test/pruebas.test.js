@@ -187,6 +187,22 @@ test('hoja de pedido: suma los kilos y litros de todos los sectores', con(datos(
   assert.deepEqual(t, [['Abono Prueba 13-0-46', 'kg', 480], ['Líquido Prueba 20-0-0', 'L', 60]]); // 80 kg/ha y 10 L/ha × 2 ha × 3 planes
 }));
 
+test('al generar los informes avisa de los clientes marcados que no llevan hoja de pedido', con({ ...datos(), titulares: { 'Cliente Prueba': { pedidoAuto: true } } }, async (p, n) => {
+  const generar = async (mes) => {
+    await p.evaluate((i) => { ui.vista = 'informes'; ui.camp = '2027'; ui.infMes = i; commit((d) => { for (const x of d.planes) marcarRevisado(x.campanas['2027'], i, true); }); renderAll(); }, mes);
+    await p.click('#iGen'); await p.waitForSelector('[data-cerrar]:has-text("Cerrar")');
+    const txt = await p.innerText('.cuerpo'); await p.evaluate(() => cerrarModal()); await tranquila(p);
+    return txt;
+  };
+  const enero = await generar(0), abril = await generar(3); // enero no tiene abonos; abril sí
+  assert.match(enero, /3 informes generados/); assert.match(enero, /Sin abonos este mes, no llevan hoja de pedido: Cliente Prueba\./);
+  assert.match(abril, /Hojas de pedido: Cliente Prueba\./); assert.doesNotMatch(abril, /Sin abonos/);
+  assert.deepEqual(n.pdfs.filter((x) => /^Pedido/.test(x.nombre)).map((x) => x.nombre), ['Pedido Cliente Prueba Abril 2027.pdf']);
+  // Uno a uno: el aviso sale al completar el cliente
+  await p.evaluate(() => generarInforme(db.planes[0], '2027', 0, { abrir: false }));
+  assert.match(await p.innerText('body'), /Informe guardado\. Sin abonos este mes, no llevan hoja de pedido: Cliente Prueba/);
+}));
+
 test('dos equipos a la vez: el segundo no pisa lo que guardó el primero', async () => {
   const s = await servidor(DIR), n = nube(datos()); let a, b;
   try {
