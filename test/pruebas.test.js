@@ -238,4 +238,14 @@ test('campaña nueva y plan de baja: copian lo necesario y no borran nada', con(
   assert.deepEqual(r, { igual: true, c: [30, null, 12, 0, false], baja: [false, true], campanas: ['2027'] });
 }));
 
+test('importar Excels no duplica un tipo de reparto ya retocado en la app', () => {
+  const IMP = require('../importar.js'); const pct = Array.from({ length: 12 }, (_, i) => [i, 0, 0, 0, 0]);
+  const plan = () => ({ grupo: 'CITRICOS', campanaActual: '2026', campanas: { 2026: { excel: { reparto: pct } } } });
+  const db = { repartos: [], planes: [plan()] };
+  IMP.asegurarRepartos(db); const id = db.repartos[0].id;
+  db.repartos[0].pct = pct.map((m) => [m[0], 5, 0, 0, 0]); // retocado a mano
+  db.planes.push(plan()); IMP.asegurarRepartos(db);
+  assert.equal(db.repartos.length, 1); assert.equal(db.planes[1].reparto, id); assert.equal(db.repartos[0].pct[0][1], 5);
+});
+
 test.after(cerrar);
