@@ -214,6 +214,9 @@
   function asegurarRepartos(db) {
     let cambio = false;
     if (!Array.isArray(db.repartos)) { db.repartos = []; cambio = true; }
+    // 1.18.4: un tipo creado de los Excels y retocado después en la app conserva su id. No se crea otra vez: se usa el retocado
+    const porId = new Map(); for (const r of db.repartos) if (!porId.has(r.id)) porId.set(r.id, r);
+    if (porId.size !== db.repartos.length) { db.repartos = [...porId.values()]; cambio = true; }
     const porClave = new Map(db.repartos.map((r) => [JSON.stringify(r.pct), r]));
     const usados = new Set(db.repartos.map((r) => r.nombre));
     // Patrones por frecuencia, para que el más usado se quede el nombre «limpio»
@@ -229,6 +232,7 @@
     }
     for (const [k, x] of [...cuenta.entries()].sort((a, b) => b[1].n - a[1].n)) {
       if (porClave.has(k)) continue;
+      const suyo = porId.get('r' + hash(k)); if (suyo) { porClave.set(k, suyo); continue; }
       const r = { id: 'r' + hash(k), nombre: nombreTipo(x.grupo, x.pct, usados), grupo: x.grupo, pct: x.pct.map((m) => m.slice()), notas: 'Creado a partir de los Excels' };
       db.repartos.push(r); porClave.set(k, r); cambio = true;
     }
