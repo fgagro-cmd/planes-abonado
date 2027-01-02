@@ -644,7 +644,11 @@
     const banda = (txt, fill, color, sub = '') => {
       salto(9 + RH * 2);
       K.caja(M, y, o.AW, 8, fill, 1.6);
-      K.t(txt.toUpperCase(), M + 3.2, y + 5.4, { f: 'b', s: 9, c: color, cs: 0.3 });
+      // 1.18.5: el texto nunca se sale de la banda: primero letra más pequeña y, si aún no cabe, se corta con «…»
+      const libre = o.AW - 6.4 - (sub ? K.ancho(sub, 'n', 7.8) + 4 : 0); let tx = txt.toUpperCase(), fs = 9;
+      while (fs > 7 && K.ancho(tx, 'b', fs, 0.3) > libre) fs -= 0.25;
+      if (K.ancho(tx, 'b', fs, 0.3) > libre) { while (tx.length > 1 && K.ancho(tx + '…', 'b', fs, 0.3) > libre) tx = tx.slice(0, -1).trimEnd(); tx += '…'; }
+      K.t(tx, M + 3.2, y + 5.4, { f: 'b', s: fs, c: color, cs: 0.3 });
       if (sub) K.t(sub, o.R - 3.2, y + 5.4, { s: 7.8, c: color, al: 'right' });
       y += 10;
     };
@@ -689,7 +693,10 @@
         lista2(f.productos.map((t) => ({ nombre: t.nombre, u: t.u, v: t.subtotal })), C.azulF, C.azulT);
       }
     }
-    banda(d.fincas.length > 1 ? `Total a comprar (${d.fincas.map((f) => f.finca).join(' + ')})` : 'Total a comprar', [255, 214, 102], C.ambarT);
+    // Con pocas fincas van sus nombres; si no caben en la banda, solo cuántas son (los nombres ya están arriba)
+    const conNombres = `Total a comprar (${d.fincas.map((f) => f.finca).join(' + ')})`, varias = d.fincas.length > 1;
+    const caben = varias && K.ancho(conNombres.toUpperCase(), 'b', 9, 0.3) <= o.AW - 6.4;
+    banda(caben ? conNombres : 'Total a comprar', [255, 214, 102], C.ambarT, varias && !caben ? `Suma de las ${d.fincas.length} fincas` : '');
     lista2(d.total.map((t) => ({ nombre: t.nombre, u: t.u, v: t.total })), C.ambar, C.ambarT);
     pieReg(o, `Hoja de pedido · ${d.cliente} · ${d.intervalo}`);
     return doc.output('blob');

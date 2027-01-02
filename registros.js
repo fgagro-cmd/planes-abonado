@@ -159,10 +159,14 @@ function datosPedidosCliente(cliente, planes, meses) {
       }
     }
   });
+  /* 1.18.5: cada cantidad se redondea al decimal que se imprime y los subtotales y el total suman lo ya redondeado:
+     así la hoja cuadra sumándola a mano. Lo que no llega a 0,1 se pide como 0,1 (si no, saldría 0,0) */
+  const r1 = (v) => Math.round((v + 1e-9) * 10) / 10, suma = (l) => r1(l.reduce((t, v) => t + v, 0));
+  for (const f of fincas.values()) for (const t of f.prods.values()) { t.porSector = f.sectores.map((_, s) => (t.porSector[s] > 0 ? Math.max(0.1, r1(t.porSector[s])) : 0)); t.subtotal = suma(t.porSector); }
   const ord = (a, b) => a.nombre.localeCompare(b.nombre, 'es');
-  const lista = [...fincas.values()].sort((a, b) => a.finca.localeCompare(b.finca, 'es')).map((f) => ({ finca: f.finca, sup: f.sup, sectores: f.sectores, productos: [...f.prods.values()].map((t) => ({ ...t, porSector: f.sectores.map((_, s) => t.porSector[s] || 0) })).sort(ord) }));
+  const lista = [...fincas.values()].sort((a, b) => a.finca.localeCompare(b.finca, 'es')).map((f) => ({ finca: f.finca, sup: f.sup, sectores: f.sectores, productos: [...f.prods.values()].sort(ord) }));
   const tot = new Map();
-  lista.forEach((f, fi) => { for (const t of f.productos) { const key = t.nombre + '|' + t.u; const x = tot.get(key) || { nombre: t.nombre, u: t.u, porFinca: lista.map(() => 0), total: 0 }; x.porFinca[fi] += t.subtotal; x.total += t.subtotal; tot.set(key, x); } });
+  lista.forEach((f, fi) => { for (const t of f.productos) { const key = t.nombre + '|' + t.u; const x = tot.get(key) || { nombre: t.nombre, u: t.u, porFinca: lista.map(() => 0), total: 0 }; x.porFinca[fi] += t.subtotal; x.total = suma(x.porFinca); tot.set(key, x); } });
   return { cliente, fincas: lista, total: [...tot.values()].sort(ord), nPlanes: planes.length };
 }
 /* Mes por defecto del pedido: el siguiente a partir del día 15; antes, el mes en curso */

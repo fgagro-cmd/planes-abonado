@@ -187,6 +187,24 @@ test('hoja de pedido: suma los kilos y litros de todos los sectores', con(datos(
   assert.deepEqual(t, [['Abono Prueba 13-0-46', 'kg', 480], ['Líquido Prueba 20-0-0', 'L', 60]]); // 80 kg/ha y 10 L/ha × 2 ha × 3 planes
 }));
 
+/* Siete fincas de un sector: 80 kg/ha y 10 L/ha en abril. Con 0,253 ha salen 20,24 kg, que se imprimen como 20,2 */
+const sieteFincas = () => { const d = datos(); d.planes = Array.from({ length: 7 }, (_, k) => ({ ...plan('f' + k, 'Sector ' + k, '', campana()), finca: 'Finca de Prueba Larga ' + (k + 1), superficie: 0.253, arboles: 101.2 })); return d; };
+test('hoja de pedido con muchas fincas: el total suma lo impreso y su banda no se sale de la hoja', con(sieteFincas(), async (p) => {
+  const r = await p.evaluate(() => {
+    const out = []; // lo que se escribe y hasta dónde llega
+    const ver = (n) => { const d = datosPedidosCliente('Cliente Prueba', db.planes.slice(0, n), [{ camp: '2027', i: 3 }]); out.length = 0; PDF.pedidos({ logo: null, autor: '', intervalo: 'Abril 2027', ...d }); return { d, txt: out.slice() }; };
+    const J = jspdf.jsPDF; jspdf.jsPDF = function (...a) { const doc = new J(...a), t = doc.text; doc.text = function (s, x, y, op) { const w = this.getTextWidth(String(s)) + ((op && op.charSpace) || 0) * (String(s).length - 1); out.push({ s: String(s), fin: op && op.align === 'right' ? x : x + w, ancho: this.internal.pageSize.getWidth() }); return t.apply(this, arguments); }; return doc; };
+    try { return { muchas: ver(7), dos: ver(2) }; } finally { jspdf.jsPDF = J; }
+  });
+  const { d, txt } = r.muchas;
+  assert.deepEqual(d.total.map((x) => [x.nombre, x.total]), [['Abono Prueba 13-0-46', 141.4], ['Líquido Prueba 20-0-0', 17.5]]); // 7 × 20,2 y 7 × 2,5
+  for (const f of d.fincas) assert.deepEqual(f.productos.map((x) => x.subtotal), [20.2, 2.5]);
+  const s = txt.map((x) => x.s);
+  assert.ok(s.includes('TOTAL A COMPRAR') && s.includes('Suma de las 7 fincas') && s.includes('141,4 kg'), s.slice(-12).join(' | '));
+  assert.ok(r.dos.txt.some((x) => x.s === 'TOTAL A COMPRAR (FINCA DE PRUEBA LARGA 1 + FINCA DE PRUEBA LARGA 2)'));
+  for (const x of [...txt, ...r.dos.txt]) assert.ok(x.fin < x.ancho - 5, `se sale: ${x.s}`);
+}));
+
 test('al generar los informes avisa de los clientes marcados que no llevan hoja de pedido', con({ ...datos(), titulares: { 'Cliente Prueba': { pedidoAuto: true } } }, async (p, n) => {
   const generar = async (mes) => {
     await p.evaluate((i) => { ui.vista = 'informes'; ui.camp = '2027'; ui.infMes = i; commit((d) => { for (const x of d.planes) marcarRevisado(x.campanas['2027'], i, true); }); renderAll(); }, mes);
